@@ -1,4 +1,5 @@
 /** Shared storyboard types + deterministic visual prompt builder (browser + server). */
+import type { InspectState } from "./storyboard-inspection";
 
 export type CharacterEntry = {
   id: string;
@@ -96,6 +97,7 @@ export type StoryFrame = SceneAnalysis & {
   promptUsed?: string;
   versions?: FrameVersion[];
   report?: InspectReport;
+  inspectState?: InspectState;
   genHash?: string; // hash of prompt+refs+settings used for current image
   stage?: string; // live pipeline stage label
   styleOverride?: string;

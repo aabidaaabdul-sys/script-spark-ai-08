@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { INSPECT_IMAGE_RE, MAX_INSPECT_IMAGE_CHARS, type InspectErrorCode } from "@/lib/storyboard-inspection";
 
 /**
  * Visual QA: a vision-capable model compares a generated frame against the
@@ -9,7 +10,11 @@ import { z } from "zod";
 
 const MODEL = "openai/gpt-6-astra";
 const Body = z.object({
-  image: z.string().max(12_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/),
+  image: z
+    .string()
+    .min(1, "No image was provided for inspection.")
+    .max(MAX_INSPECT_IMAGE_CHARS, "Scene image exceeds the maximum inspection size (~9 MB).")
+    .regex(INSPECT_IMAGE_RE, "Scene image must be a valid PNG, JPEG, or WebP data URL."),
   scene: z.object({
     heading: z.string().max(200).default(""),
     description: z.string().max(1000).default(""),
@@ -38,11 +43,54 @@ Return ONLY a json object: {"checks":[{"name":string,"result":"pass"|"issue"|"un
 - "correction": one concise imperative instruction describing exactly what to change (e.g. "Remove the third person on the left; make the lamp off; keep everything else identical"). "" if none.
 - notes <= 20 words each. Never invent details not in the requirements.`;
 
-const json = (o: unknown, status = 200) =>
-  new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+const json = (o: unknown, status = 200, extraHeaders?: Record<string, string>) =>
+  new Response(JSON.stringify(o), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extraHeaders },
+  });
+
+const errJson = (
+  status: number,
+  code: InspectErrorCode,
+  error: string,
+  opts?: { retryable?: boolean; details?: string[]; retryAfter?: number },
+) =>
+  json(
+    {
+      error,
+      code,
+      retryable: opts?.retryable ?? false,
+      ...(opts?.details?.length ? { details: opts.details } : {}),
+      ...(opts?.retryAfter ? { retryAfter: opts.retryAfter } : {}),
+    },
+    status,
+    opts?.retryAfter ? { "Retry-After": String(opts.retryAfter) } : undefined,
+  );
+
+function parseUpstreamError(raw: string): { message: string; type: string } {
+  try {
+    const j = JSON.parse(raw);
+    const message = typeof j?.error?.message === "string" ? j.error.message : typeof j?.message === "string" ? j.message : "";
+    const type = typeof j?.error?.type === "string" ? j.error.type : typeof j?.type === "string" ? j.type : "";
+    return { message: message.slice(0, 300), type };
+  } catch {
+    return { message: "", type: "" };
+  }
+}
+
+class InspectStreamError extends Error {
+  constructor(
+    message: string,
+    public code: "access_denied" | "invalid_response" | "upstream",
+    public status: number,
+  ) {
+    super(message);
+  }
+}
 
 async function readStream(r: Response): Promise<string> {
-  const reader = r.body!.getReader();
+  if (!r.body) throw new InspectStreamError("Inspection stream ended unexpectedly.", "invalid_response", 502);
+  const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "", text = "";
   for (;;) {
@@ -60,8 +108,18 @@ async function readStream(r: Response): Promise<string> {
         let ev: any;
         try { ev = JSON.parse(d); } catch { continue; }
         if (ev.type === "response.output_text.delta") text += ev.delta ?? "";
+        if (ev.type === "response.refusal.delta" || ev.type === "response.refusal.done") {
+          throw new InspectStreamError(ev.delta || ev.refusal || "The inspection service refused to analyze this image.", "access_denied", 403);
+        }
+        if (ev.type === "response.incomplete") {
+          const reason = ev.response?.incomplete_details?.reason;
+          if (reason === "content_filter") {
+            throw new InspectStreamError("The inspection service refused to analyze this image.", "access_denied", 403);
+          }
+          throw new InspectStreamError("Inspection stopped before finishing the analysis.", "invalid_response", 502);
+        }
         if (ev.type === "error" || ev.type === "response.failed")
-          throw new Error(ev.error?.message || ev.response?.error?.message || "Inspection failed");
+          throw new InspectStreamError(ev.error?.message || ev.response?.error?.message || "Inspection failed.", "upstream", 502);
       }
     }
   }
@@ -73,11 +131,27 @@ export const Route = createFileRoute("/api/sb-inspect")({
     handlers: {
       POST: async ({ request }) => {
         const key = process.env["LOVABLE_API_KEY"];
-        if (!key) return json({ error: "Service is not configured." }, 500);
+        if (!key) return errJson(500, "config_error", "Inspection service is not configured.");
+        let rawBody: unknown;
+        try { rawBody = await request.json(); }
+        catch { return errJson(400, "validation", "Invalid JSON in inspection request.", { details: ["Request body must be valid JSON."] }); }
         let body: z.infer<typeof Body>;
-        try { body = Body.parse(await request.json()); }
-        catch { return json({ error: "Invalid inspection request." }, 400); }
+        const parsedBody = Body.safeParse(rawBody);
+        if (!parsedBody.success) {
+          const details = parsedBody.error.issues.slice(0, 5).map((issue) => {
+            const path = issue.path.join(".");
+            return path && !issue.message.toLowerCase().includes("image") ? `${path}: ${issue.message}` : issue.message;
+          });
+          return errJson(400, "validation", details[0] || "Invalid inspection request.", { details });
+        }
+        body = parsedBody.data;
         const sc = body.scene;
+        const hasContext = [sc.heading, sc.description, sc.keyMoment, sc.location].some((v) => v.trim().length > 0);
+        if (!hasContext) {
+          return errJson(400, "validation", "Scene context is required for inspection.", {
+            details: ["Provide a scene heading, description, location, or key moment to inspect against."],
+          });
+        }
         const req = [
           `Heading: ${sc.heading}`, `What happens: ${sc.description}`, `Key moment: ${sc.keyMoment}`,
           `Time of day: ${sc.timeOfDay || "unspecified"}`, `Location: ${sc.location}`,
@@ -105,26 +179,47 @@ export const Route = createFileRoute("/api/sb-inspect")({
           });
         } catch {
           if (request.signal.aborted) return new Response(null, { status: 499 });
-          return json({ error: "Could not reach the inspection service." }, 502);
+          return errJson(502, "network", "Could not reach the inspection service.", { retryable: true });
         }
         if (!r.ok) {
           const t = await r.text().catch(() => "");
           console.error("[sb-inspect]", r.status, t.slice(0, 300));
-          const msg = r.status === 429 ? "Too many requests. Please wait a moment." :
-            r.status === 402 ? "Credits are used up. Add credits to continue." : `Image inspection failed (${r.status}).`;
-          return json({ error: msg }, r.status === 429 || r.status === 402 || r.status === 403 ? r.status : 502);
+          const up = parseUpstreamError(t);
+          if (r.status === 400) return errJson(400, "validation", up.message || "The inspection request was rejected.");
+          if (r.status === 401) return errJson(401, "config_error", "Inspection service authentication failed. Check server configuration.");
+          if (r.status === 402) return errJson(402, "credits_exhausted", up.message || "Credits are used up. Add credits to continue.");
+          if (r.status === 403) return errJson(403, "access_denied", up.message || "The inspection service denied this request.");
+          if (r.status === 404) return errJson(404, "model_unavailable", up.message || "The scene inspection model is currently unavailable.");
+          if (r.status === 429) {
+            const ra = Number(r.headers.get("Retry-After"));
+            return errJson(429, "rate_limited", up.message || "Too many inspection requests. Please wait a moment.", {
+              retryable: true,
+              retryAfter: Number.isFinite(ra) && ra > 0 ? Math.ceil(ra) : undefined,
+            });
+          }
+          return errJson(502, "upstream", up.message || `Image inspection failed (${r.status}).`, { retryable: true });
         }
         let parsed: any;
-        try { parsed = JSON.parse(await readStream(r)); }
+        try {
+          const rawText = (await readStream(r)).trim();
+          if (!rawText) throw new InspectStreamError("Inspection returned an empty response.", "invalid_response", 502);
+          parsed = JSON.parse(rawText);
+        }
         catch (e) {
           if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (e instanceof InspectStreamError) {
+            return errJson(e.status, e.code, e.message, { retryable: e.code !== "access_denied" });
+          }
           console.error("[sb-inspect] parse", e);
-          return json({ error: "Inspection returned unreadable data. Retry." }, 502);
+          return errJson(502, "invalid_response", "Inspection returned unreadable data. Retry inspection.", { retryable: true });
         }
         const s = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
         const checks = (Array.isArray(parsed.checks) ? parsed.checks : []).slice(0, 14).map((c: any) => ({
           name: s(c?.name, 60), result: ["pass", "issue", "unclear"].includes(c?.result) ? c.result : "unclear", note: s(c?.note, 200),
-        }));
+        })).filter((c: any) => c.name.length > 0);
+        if (checks.length === 0) {
+          return errJson(502, "invalid_response", "Inspection returned an incomplete report with no quality checks.", { retryable: true });
+        }
         const issues = (Array.isArray(parsed.issues) ? parsed.issues : []).map((x: unknown) => s(x, 200)).filter(Boolean).slice(0, 10);
         const hasIssue = issues.length > 0 || checks.some((c: any) => c.result === "issue");
         const fixType = hasIssue ? (parsed.fixType === "regenerate" ? "regenerate" : "edit") : "none";
