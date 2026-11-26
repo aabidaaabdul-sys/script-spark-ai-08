@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWebMCP } from "use-webmcp-tool";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,16 @@ import {
   ASPECTS, SHOT_TYPES, VISUAL_STYLES, QUALITY_MODES, buildContinuity, buildVisualPrompt, styleHint, hashStr, describeCharacter,
   type Aspect, type QualityMode, type InspectReport, type FrameVersion, type CharacterEntry, type LocationEntry, type StoryFrame,
 } from "@/lib/storyboard-types";
+import {
+  classifyInspectApiError,
+  validateInspectionInput,
+  validateInspectReport,
+  type InspectApiErrorPayload,
+  type InspectFailure,
+  type InspectState,
+} from "@/lib/storyboard-inspection";
+import { SceneInspectionPanel } from "@/components/SceneInspectionPanel";
+import { runWebMCPTool } from "@/lib/webmcp-telemetry";
 import { getAsset, getProject, putAsset, putProject, deleteAsset } from "@/lib/storyboard-store";
 import { downloadDataUrl, exportContactSheet, exportPdf, exportZip, fileName, type PdfOptions } from "@/lib/storyboard-export";
 
@@ -23,6 +34,35 @@ const PROJECT_ID = "default";
 const BATCH = 8;
 const CONCURRENCY = 2;
 const MAX_REF = 4 * 1024 * 1024;
+const VALID_STYLE_IDS = VISUAL_STYLES.map((s) => s.id);
+const VALID_QUALITY_IDS = QUALITY_MODES.map((m) => m.id);
+
+const WEBMCP_LIST_SCENES_SCHEMA = {
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+};
+const WEBMCP_LIST_SCENES_ANNOTATIONS = { readOnlyHint: true, untrustedContentHint: true };
+const WEBMCP_UPDATE_SETTINGS_SCHEMA = {
+  type: "object",
+  properties: {
+    style: { type: "string", enum: VALID_STYLE_IDS, description: "Visual style preset id." },
+    aspect: { type: "string", enum: [...ASPECTS], description: "Storyboard aspect ratio." },
+    quality: { type: "string", enum: VALID_QUALITY_IDS, description: "Image quality and inspection mode." },
+    customStyle: { type: "string", description: "Custom style description (max 300 characters, used when style is custom)." },
+  },
+  additionalProperties: false,
+};
+const WEBMCP_UPDATE_SETTINGS_ANNOTATIONS = { untrustedContentHint: true };
+const WEBMCP_INSPECT_SCENE_SCHEMA = {
+  type: "object",
+  properties: {
+    sceneId: { type: "string", description: "Scene id returned by list_storyboard_scenes." },
+  },
+  required: ["sceneId"],
+  additionalProperties: false,
+};
+const WEBMCP_INSPECT_SCENE_ANNOTATIONS = { untrustedContentHint: true };
 
 type Project = {
   frames: StoryFrame[];
@@ -38,7 +78,14 @@ type Project = {
 type Step = { label: string; state: "pending" | "active" | "done" | "failed" };
 
 class HttpError extends Error {
-  constructor(msg: string, public status: number, public retryAfter?: number) { super(msg); }
+  constructor(msg: string, public status: number, public retryAfter?: number, public payload?: Record<string, unknown>) { super(msg); }
+}
+
+class InspectFlowError extends Error {
+  constructor(public failure: InspectFailure) {
+    super(failure.message);
+    this.name = "InspectFlowError";
+  }
 }
 
 async function postJson<T>(url: string, body: unknown, signal: AbortSignal): Promise<T> {
@@ -51,9 +98,13 @@ async function postJson<T>(url: string, body: unknown, signal: AbortSignal): Pro
   }
   if (!r.ok) {
     const j = await r.json().catch(() => ({}));
-    throw new HttpError(j.error || `Server error (${r.status}).`, r.status, Number(r.headers.get("Retry-After")) || undefined);
+    throw new HttpError(j.error || `Server error (${r.status}).`, r.status, Number(r.headers.get("Retry-After")) || undefined, j);
   }
-  return r.json();
+  try {
+    return await r.json();
+  } catch {
+    throw new HttpError("Server returned unreadable JSON.", 502, undefined, { code: "invalid_response" });
+  }
 }
 
 const retryable = (e: unknown) => e instanceof HttpError && (e.status === 429 || e.status >= 500 || e.status === 0);
@@ -84,12 +135,19 @@ export function VisualStoryboard({
   const [versionsOf, setVersionsOf] = useState<string | null>(null);
   const [compare, setCompare] = useState<[string, string] | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
   const pRef = useRef(p);
   pRef.current = p;
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
 
   const script = source === "english" ? englishScript : source === "original" ? originalScript : meaningScript;
   const structure = useMemo(() => parseElements(script), [script]);
   const parsedScenes = useMemo(() => parseScenes(script), [script]);
+  const parsedScenesRef = useRef(parsedScenes);
+  parsedScenesRef.current = parsedScenes;
 
   /* ---------- persistence ---------- */
   useEffect(() => {
@@ -98,7 +156,12 @@ export function VisualStoryboard({
         const saved = await getProject<Project>(PROJECT_ID);
         if (saved) {
           // Interrupted jobs from a previous visit are no longer running.
-          saved.frames = saved.frames.map((f) => (f.status === "processing" || f.status === "queued" ? { ...f, status: f.imageKey ? "completed" : "cancelled" } : f));
+          saved.frames = saved.frames.map((f) => ({
+            ...f,
+            status: f.status === "processing" || f.status === "queued" ? (f.imageKey ? "completed" : "cancelled") : f.status,
+            stage: undefined,
+            inspectState: f.inspectState?.status === "loading" ? { status: "idle" } : f.inspectState,
+          }));
           setP(saved);
           const imgs: Record<string, string> = {};
           for (const f of saved.frames) for (const k of new Set([f.imageKey, ...(f.versions ?? []).map((v) => v.key)])) { if (!k) continue; const a = await getAsset(k); if (a) imgs[k] = a.dataUrl; }
@@ -215,16 +278,33 @@ export function VisualStoryboard({
   /* ---------- image queue ---------- */
   const inspectImage = useCallback(async (f: StoryFrame, proj: Project, image: string, signal: AbortSignal): Promise<InspectReport> => {
     const loc = proj.locations.find((l) => l.id === f.locationId);
-    return postJson<InspectReport>("/api/sb-inspect", {
-      image,
-      scene: {
-        heading: f.heading, description: f.description, keyMoment: f.keyMoment, timeOfDay: f.timeOfDay,
-        location: loc ? `${loc.name} — ${loc.architecture}` : f.heading,
-        characters: proj.characters.filter((c) => f.characters.includes(c.id)).map(describeCharacter),
-        objects: f.objects, cameraShot: f.cameraShot, lighting: f.lighting, style: styleHint(proj.style, proj.customStyle),
-      },
-    }, signal);
+    const scene = {
+      heading: f.heading, description: f.description, keyMoment: f.keyMoment, timeOfDay: f.timeOfDay,
+      location: loc ? `${loc.name} — ${loc.architecture}` : f.heading,
+      characters: proj.characters.filter((c) => f.characters.includes(c.id)).map(describeCharacter),
+      objects: f.objects, cameraShot: f.cameraShot, lighting: f.lighting, style: styleHint(proj.style, proj.customStyle),
+    };
+    const check = validateInspectionInput({ image, scene });
+    if (!check.ok) throw new InspectFlowError(check.failure);
+    let raw: unknown;
+    try {
+      raw = await postJson<unknown>("/api/sb-inspect", { image, scene }, signal);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") throw e;
+      if (e instanceof HttpError) {
+        throw new InspectFlowError(classifyInspectApiError(e.status, e.payload as InspectApiErrorPayload | undefined, e.retryAfter));
+      }
+      throw new InspectFlowError(classifyInspectApiError(0, { error: (e as Error).message, code: "network" }));
+    }
+    const checked = validateInspectReport(raw);
+    if (!checked.ok) throw new InspectFlowError(checked.failure);
+    return checked.report;
   }, []);
+
+  const failureToInspectState = (failure: InspectFailure): InspectState => ({
+    status: failure.code === "validation" ? "validation_error" : "api_error",
+    failure,
+  });
 
   const callImage = useCallback(async (body: unknown, signal: AbortSignal) => {
     for (let attempt = 0; ; attempt++) {
@@ -265,20 +345,27 @@ export function VisualStoryboard({
       const res = await callImage({ prompt, aspectRatio: proj.aspect, quality, references: refs, meta }, signal);
       let image = res.image;
       let ver = await saveVersion(id, image, { kind: "generated", prompt, quality, hash }, res.metadata);
-      patchFrame(id, { imageKey: ver.key, imageUpdatedAt: Date.now(), promptUsed: prompt, genHash: hash, report: undefined });
+      patchFrame(id, { imageKey: ver.key, imageUpdatedAt: Date.now(), promptUsed: prompt, genHash: hash, report: undefined, inspectState: { status: "idle" } });
       let report: InspectReport | undefined;
+      let inspectState: InspectState = { status: "idle" };
       if (mode.inspect) {
         for (let fix = 0; ; fix++) {
-          patchFrame(id, { stage: fix ? `Re-inspecting correction ${fix}` : "Inspecting quality" });
+          const inspectLabel = fix ? `Re-inspecting correction ${fix}…` : "Inspecting generated frame…";
+          patchFrame(id, { stage: inspectLabel, inspectState: { status: "loading", label: inspectLabel, startedAt: Date.now() } });
           try { report = await inspectImage(f, pRef.current, image, signal); }
           catch (e) {
-            if ((e as Error).name === "AbortError") throw e;
+            if ((e as Error).name === "AbortError") {
+              patchFrame(id, { inspectState: { status: "cancelled", at: Date.now() } });
+              throw e;
+            }
             report = undefined;
-            patchFrame(id, { error: `Quality inspection failed: ${(e as Error).message}` });
+            const failure = e instanceof InspectFlowError ? e.failure : classifyInspectApiError(502, { error: (e as Error).message });
+            inspectState = failureToInspectState(failure);
+            patchFrame(id, { inspectState });
             break;
           }
           if (report.status === "approved" || !report.correction || fix >= mode.corrections) break;
-          patchFrame(id, { stage: `Correcting: ${report.issues[0] ?? "detected issue"}` });
+          patchFrame(id, { stage: `Correcting: ${report.issues[0] ?? "detected issue"}`, inspectState: { status: "idle" } });
           const fixRes = report.fixType === "regenerate"
             ? await callImage({ prompt: `${prompt}\nCORRECTION: ${report.correction}`, aspectRatio: proj.aspect, quality, references: refs, meta }, signal)
             : await callImage({ prompt: report.correction, aspectRatio: proj.aspect, quality, purpose: "correct", references: [image, ...refs].slice(0, 3), meta }, signal);
@@ -288,45 +375,129 @@ export function VisualStoryboard({
         }
         if (report && report.status === "needs_fix") report = { ...report, status: "unresolved" };
       }
-      patchFrame(id, { status: "completed", stage: undefined, report });
+      patchFrame(id, { status: "completed", stage: undefined, report, inspectState });
       return true;
     } catch (e) {
-      if ((e as Error).name === "AbortError") { patchFrame(id, { status: pRef.current.frames.find((x) => x.id === id)?.imageKey ? "completed" : "cancelled", stage: undefined }); return false; }
-      patchFrame(id, { status: "failed", stage: undefined, error: `Scene generation failed. ${(e as Error).message}` });
+      if ((e as Error).name === "AbortError") {
+        const cur = pRef.current.frames.find((x) => x.id === id);
+        patchFrame(id, {
+          status: cur?.imageKey ? "completed" : "cancelled",
+          stage: undefined,
+          inspectState: cur?.inspectState?.status === "loading" ? { status: "cancelled", at: Date.now() } : cur?.inspectState,
+        });
+        return false;
+      }
+      patchFrame(id, { status: "failed", stage: undefined, inspectState: { status: "idle" }, error: `Scene generation failed. ${(e as Error).message}` });
       return false;
     }
   }, [patchFrame, promptFor, callImage, inspectImage, saveVersion]);
 
-  const inspectOnly = async (id: string) => {
-    const f = p.frames.find((x) => x.id === id); const img = f?.imageKey && images[f.imageKey];
-    if (!f || !img) return;
+  const runSceneInspection = useCallback(async (id: string, externalSignal?: AbortSignal): Promise<InspectReport> => {
+    if (runningRef.current) throw new Error("Another storyboard operation is already running; try again once it finishes.");
+    const proj = pRef.current;
+    const f = proj.frames.find((x) => x.id === id);
+    if (!f) throw new Error(`Scene "${id}" is not in the current storyboard.`);
+    const img = f.imageKey ? imagesRef.current[f.imageKey] : undefined;
+    const loc = proj.locations.find((l) => l.id === f.locationId);
+    const preflight = validateInspectionInput({
+      image: img,
+      scene: {
+        heading: f.heading,
+        description: f.description,
+        keyMoment: f.keyMoment,
+        location: loc ? `${loc.name} — ${loc.architecture}` : f.heading,
+      },
+    });
+    if (!preflight.ok) {
+      patchFrame(id, { inspectState: { status: "validation_error", failure: preflight.failure } });
+      toast.error(preflight.failure.message);
+      throw new InspectFlowError(preflight.failure);
+    }
     const c = start();
-    patchFrame(id, { stage: "Inspecting quality" });
-    try { const r = await inspectImage(f, p, img, c.signal); patchFrame(id, { report: r }); r.status === "approved" ? toast.success("No meaningful issues found.") : toast.message(`${r.issues.length} issue(s) found.`); }
-    catch (e) { if ((e as Error).name !== "AbortError") toast.error(`Inspection failed: ${(e as Error).message}`); }
-    finally { patchFrame(id, { stage: undefined }); finish(); }
+    const onExternalAbort = () => c.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) c.abort();
+      else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+    patchFrame(id, {
+      stage: "Inspecting quality",
+      inspectState: { status: "loading", label: "Inspecting scene against screenplay…", startedAt: Date.now() },
+    });
+    try {
+      const r = await inspectImage(f, proj, img!, c.signal);
+      patchFrame(id, { report: r, inspectState: { status: "idle" } });
+      r.status === "approved" ? toast.success("No meaningful issues found.") : toast.message(`${r.issues.length} issue(s) found.`);
+      return r;
+    } catch (e) {
+      if ((e as Error).name === "AbortError") {
+        patchFrame(id, { inspectState: { status: "cancelled", at: Date.now() } });
+        toast.message("Scene inspection cancelled.");
+        throw e;
+      } else {
+        const failure = e instanceof InspectFlowError ? e.failure : classifyInspectApiError(502, { error: (e as Error).message });
+        patchFrame(id, { inspectState: failureToInspectState(failure) });
+        toast.error(`${failure.title}: ${failure.message}`);
+        throw new InspectFlowError(failure);
+      }
+    } finally {
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+      patchFrame(id, { stage: undefined });
+      finish();
+    }
+  }, [inspectImage, patchFrame]);
+
+  const inspectOnly = async (id: string) => {
+    try {
+      await runSceneInspection(id);
+    } catch {
+      // Error state and toast are already reflected on the scene card.
+    }
   };
 
   const correctOnly = async (id: string, instruction: string) => {
     const f = p.frames.find((x) => x.id === id); const img = f?.imageKey && images[f.imageKey];
     if (!f || !img || instruction.trim().length < 10) return toast.error("Describe the fix (at least 10 characters).");
     const c = start();
-    patchFrame(id, { status: "processing", stage: "Correcting image" });
+    patchFrame(id, { status: "processing", stage: "Correcting image", inspectState: { status: "idle" } });
     try {
       const res = await callImage({ prompt: instruction.trim(), aspectRatio: p.aspect, quality: p.quality ?? "cinematic", purpose: "correct", references: [img], meta: {} }, c.signal);
       const ver = await saveVersion(id, res.image, { kind: "corrected", prompt: instruction.trim(), quality: p.quality }, res.metadata);
-      patchFrame(id, { imageKey: ver.key, imageUpdatedAt: Date.now(), stage: "Re-inspecting" });
+      patchFrame(id, {
+        imageKey: ver.key,
+        imageUpdatedAt: Date.now(),
+        stage: "Re-inspecting",
+        inspectState: { status: "loading", label: "Re-inspecting corrected image…", startedAt: Date.now() },
+      });
       let report: InspectReport | undefined;
-      try { report = await inspectImage(f, pRef.current, res.image, c.signal); } catch (e) { if ((e as Error).name === "AbortError") throw e; }
-      patchFrame(id, { status: "completed", report });
-      toast.success("Corrected version saved. The original is kept in Versions.");
+      let inspectState: InspectState = { status: "idle" };
+      let inspectFailed = false;
+      try {
+        report = await inspectImage(f, pRef.current, res.image, c.signal);
+      } catch (e) {
+        if ((e as Error).name === "AbortError") {
+          patchFrame(id, { status: "completed", inspectState: { status: "cancelled", at: Date.now() } });
+          throw e;
+        }
+        inspectFailed = true;
+        const failure = e instanceof InspectFlowError ? e.failure : classifyInspectApiError(502, { error: (e as Error).message });
+        inspectState = failureToInspectState(failure);
+      }
+      patchFrame(id, { status: "completed", report, inspectState });
+      if (inspectFailed) {
+        toast.warning("Corrected version saved, but quality inspection failed — see the scene card to retry.");
+      } else {
+        toast.success("Corrected version saved. The original is kept in Versions.");
+      }
     } catch (e) {
-      patchFrame(id, { status: "completed" });
+      patchFrame(id, {
+        status: "completed",
+        inspectState: (e as Error).name === "AbortError" ? { status: "cancelled", at: Date.now() } : { status: "idle" },
+      });
       if ((e as Error).name !== "AbortError") toast.error(`Correction failed: ${(e as Error).message}`);
     } finally { patchFrame(id, { stage: undefined }); finish(); }
   };
 
-  const restoreVersion = (id: string, key: string) => { patchFrame(id, { imageKey: key, imageUpdatedAt: Date.now(), report: pRef.current.frames.find((f) => f.id === id)?.versions?.find((v) => v.key === key)?.report }); toast.success("Version restored."); };
+  const restoreVersion = (id: string, key: string) => { patchFrame(id, { imageKey: key, imageUpdatedAt: Date.now(), inspectState: { status: "idle" }, report: pRef.current.frames.find((f) => f.id === id)?.versions?.find((v) => v.key === key)?.report }); toast.success("Version restored."); };
 
   const replaceImage = async (id: string, file: File | undefined) => {
     if (!file) return;
@@ -335,7 +506,7 @@ export function VisualStoryboard({
     const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(file); }).catch(() => "");
     if (!url) return toast.error("Could not read that image.");
     const ver = await saveVersion(id, url, { kind: "uploaded" }, { uploaded: true });
-    patchFrame(id, { imageKey: ver.key, imageUpdatedAt: Date.now(), status: "completed", report: undefined, genHash: undefined });
+    patchFrame(id, { imageKey: ver.key, imageUpdatedAt: Date.now(), status: "completed", report: undefined, inspectState: { status: "idle" }, genHash: undefined });
     toast.success("Image replaced. Previous versions are kept.");
   };
 
@@ -358,8 +529,94 @@ export function VisualStoryboard({
     return { done, failed };
   }, [renderOne]);
 
-  const start = () => { abortRef.current?.abort(); const c = new AbortController(); abortRef.current = c; setRunning(true); return c; };
-  const finish = () => setRunning(false);
+  const start = () => { abortRef.current?.abort(); const c = new AbortController(); abortRef.current = c; runningRef.current = true; setRunning(true); return c; };
+  const finish = () => { runningRef.current = false; setRunning(false); };
+
+  const updateStoryboardSettings = useCallback((args: { style?: unknown; aspect?: unknown; quality?: unknown; customStyle?: unknown }) => {
+    const next: Partial<Project> = {};
+    if (args.style !== undefined) {
+      if (typeof args.style !== "string" || !VALID_STYLE_IDS.includes(args.style)) {
+        throw new Error(`Unknown style; expected one of: ${VALID_STYLE_IDS.join(", ")}.`);
+      }
+      next.style = args.style;
+    }
+    if (args.aspect !== undefined) {
+      if (typeof args.aspect !== "string" || !(ASPECTS as readonly string[]).includes(args.aspect)) {
+        throw new Error(`Unknown aspect ratio; expected one of: ${ASPECTS.join(", ")}.`);
+      }
+      next.aspect = args.aspect as Aspect;
+    }
+    if (args.quality !== undefined) {
+      if (typeof args.quality !== "string" || !VALID_QUALITY_IDS.includes(args.quality as QualityMode)) {
+        throw new Error(`Unknown quality mode; expected one of: ${VALID_QUALITY_IDS.join(", ")}.`);
+      }
+      next.quality = args.quality as QualityMode;
+    }
+    if (args.customStyle !== undefined) {
+      if (typeof args.customStyle !== "string") throw new Error("customStyle must be a string.");
+      if (args.customStyle.length > 300) throw new Error("customStyle must be 300 characters or fewer.");
+      next.customStyle = args.customStyle;
+    }
+    if (Object.keys(next).length === 0) throw new Error("Provide at least one setting to update (style, aspect, quality, or customStyle).");
+    setP((prev) => ({ ...prev, ...next }));
+    return `Updated storyboard settings (${Object.entries(next).map(([k, v]) => `${k}=${v}`).join(", ")}).`;
+  }, []);
+
+  useWebMCP({
+    name: "list_storyboard_scenes",
+    description: "List the storyboard scenes currently shown on screen with their IDs, image status, and inspection state.",
+    inputSchema: WEBMCP_LIST_SCENES_SCHEMA,
+    annotations: WEBMCP_LIST_SCENES_ANNOTATIONS,
+    execute: () =>
+      runWebMCPTool("list_storyboard_scenes", () => {
+        if (!loadedRef.current) return "Storyboard is still loading saved scenes from this browser.";
+        const frames = pRef.current.frames;
+        if (frames.length === 0) {
+          return `No storyboard scenes yet (${parsedScenesRef.current.length} scene(s) detected in the current script).`;
+        }
+        return frames
+          .map((f) => {
+            const hasImg = !!(f.imageKey && imagesRef.current[f.imageKey]);
+            const inspectLabel =
+              f.inspectState?.status === "loading"
+                ? `inspecting (${f.inspectState.label})`
+                : f.inspectState?.status === "validation_error" || f.inspectState?.status === "api_error"
+                  ? `inspection error (${f.inspectState.failure.title})`
+                  : f.inspectState?.status === "cancelled"
+                    ? "inspection cancelled"
+                    : f.report
+                      ? f.report.status === "approved"
+                        ? "inspected: approved"
+                        : `inspected: ${f.report.issues.length} issue(s)`
+                      : "not inspected";
+            return `${f.id} | #${f.number} ${f.heading} — ${f.title} | image: ${hasImg ? "ready" : "missing"} | ${inspectLabel}`;
+          })
+          .join("\n");
+      }),
+  });
+
+  useWebMCP({
+    name: "update_storyboard_settings",
+    description: "Update the current storyboard's visual style, aspect ratio, quality mode, or custom style text.",
+    inputSchema: WEBMCP_UPDATE_SETTINGS_SCHEMA,
+    annotations: WEBMCP_UPDATE_SETTINGS_ANNOTATIONS,
+    execute: (args: { style?: string; aspect?: string; quality?: string; customStyle?: string }) =>
+      runWebMCPTool("update_storyboard_settings", () => updateStoryboardSettings(args)),
+  });
+
+  useWebMCP({
+    name: "inspect_storyboard_scene",
+    description: "Run visual quality inspection on one storyboard scene by its sceneId and return the inspection outcome.",
+    inputSchema: WEBMCP_INSPECT_SCENE_SCHEMA,
+    annotations: WEBMCP_INSPECT_SCENE_ANNOTATIONS,
+    execute: async ({ sceneId }: { sceneId: string }, { signal }: { signal: AbortSignal }) =>
+      runWebMCPTool("inspect_storyboard_scene", async () => {
+        if (typeof sceneId !== "string" || !sceneId.trim()) throw new Error("sceneId is required.");
+        const report = await runSceneInspection(sceneId, signal);
+        if (report.status === "approved") return `Scene ${sceneId} inspected: no meaningful issues found.`;
+        return `Scene ${sceneId} inspected: ${report.issues.length} issue(s) found — ${report.issues.join("; ")}`;
+      }),
+  });
 
   const fullPipeline = async () => {
     if (!script.trim()) return toast.error("Add or generate a script first.");
@@ -422,7 +679,7 @@ export function VisualStoryboard({
   };
   const duplicate = (id: string) => setP((prev) => {
     const i = prev.frames.findIndex((f) => f.id === id);
-    const copy: StoryFrame = { ...prev.frames[i], id: `${id}-copy-${Date.now().toString(36)}`, imageKey: undefined, versions: undefined, report: undefined, genHash: undefined, status: "idle", error: undefined };
+    const copy: StoryFrame = { ...prev.frames[i], id: `${id}-copy-${Date.now().toString(36)}`, imageKey: undefined, versions: undefined, report: undefined, inspectState: undefined, genHash: undefined, status: "idle", error: undefined };
     const next = [...prev.frames]; next.splice(i + 1, 0, copy);
     return { ...prev, frames: renumber(next) };
   });
@@ -593,6 +850,8 @@ export function VisualStoryboard({
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {p.frames.map((f, i) => {
                 const img = f.imageKey ? images[f.imageKey] : undefined;
+                const inspectLoadingLabel = f.inspectState?.status === "loading" ? f.inspectState.label : undefined;
+                const isInspecting = inspectLoadingLabel !== undefined;
                 return (
                   <article key={f.id} draggable onDragStart={() => setDragId(f.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(f.id)}
                     className={`overflow-hidden rounded-xl border bg-background/40 transition ${dragId === f.id ? "opacity-50" : ""} ${selected.has(f.id) ? "border-primary" : "border-border/50"}`}>
@@ -605,13 +864,20 @@ export function VisualStoryboard({
                            f.status === "cancelled" ? "Cancelled" : "No image yet"}
                         </div>
                       )}
-                      {img && f.status === "processing" && <div className="absolute inset-0 flex items-center justify-center bg-background/60 text-xs"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {f.stage ?? "Regenerating…"}</div>}
+                      {img && (f.status === "processing" || isInspecting) && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-background/65 px-3 text-center text-xs font-medium backdrop-blur-[1px]">
+                          <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin text-primary" />
+                          <span>{inspectLoadingLabel ?? f.stage ?? "Regenerating…"}</span>
+                        </div>
+                      )}
                       <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-background/80 px-1.5 py-1">
                         <Checkbox checked={selected.has(f.id)} onCheckedChange={() => toggleSel(f.id)} aria-label="Select scene" />
                         <GripVertical className="h-3.5 w-3.5 cursor-grab text-muted-foreground" />
                         <span className="text-[11px] font-semibold">#{f.number}</span>
                       </div>
-                      <span className="absolute right-2 top-2 rounded bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">{f.status}</span>
+                      <span className="absolute right-2 top-2 rounded bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+                        {isInspecting ? "inspecting" : f.status}
+                      </span>
                     </div>
                     <div className="space-y-2 p-3 text-xs">
                       <div className="font-mono text-[11px] text-muted-foreground">{f.heading}</div>
@@ -628,12 +894,30 @@ export function VisualStoryboard({
                         <SelectContent>{[...new Set([f.cameraShot, ...SHOT_TYPES])].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
                       {f.editedPrompt && <div className="text-[10px] text-primary">Using edited prompt</div>}
-                      {f.stage && f.status !== "processing" && <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{f.stage}</div>}
-                      {f.report && <QualityBadge report={f.report} />}
+                      {img && f.status === "failed" && f.error && (
+                        <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-[11px] text-destructive">
+                          {f.error}
+                        </div>
+                      )}
+                      <SceneInspectionPanel
+                        inspectState={f.inspectState}
+                        report={f.report}
+                        hasImage={!!img}
+                        running={running}
+                        onRetry={() => inspectOnly(f.id)}
+                        onCancel={cancel}
+                        onDismiss={() => patchFrame(f.id, { inspectState: { status: "idle" } })}
+                        onGenerateImage={() => generateIds([f.id], `Generating scene ${f.number}`)}
+                        onEditPrompt={() => { setEditing(f); setDraftPrompt(f.editedPrompt ?? promptFor({ ...f, editedPrompt: undefined }, p)); }}
+                        onFixIssues={() => { setFixing(f); setFixText(f.report?.correction ?? ""); }}
+                      />
                       <div className="flex flex-wrap gap-1 pt-1">
                         <Button size="sm" variant="secondary" disabled={running} onClick={() => generateIds([f.id], `${img ? "Regenerating" : "Generating"} scene ${f.number}`)} className="h-7 gap-1 px-2 text-[11px]"><RefreshCw className="h-3 w-3" />{img ? "Regenerate" : "Generate"}</Button>
                         <Button size="sm" variant="outline" onClick={() => { setEditing(f); setDraftPrompt(f.editedPrompt ?? promptFor({ ...f, editedPrompt: undefined }, p)); }} className="h-7 gap-1 px-2 text-[11px]"><Pencil className="h-3 w-3" />Prompt</Button>
-                        <Button size="sm" variant="outline" disabled={!img || running} onClick={() => inspectOnly(f.id)} className="h-7 gap-1 px-2 text-[11px]"><ShieldCheck className="h-3 w-3" />Inspect</Button>
+                        <Button size="sm" variant="outline" disabled={running} onClick={() => inspectOnly(f.id)} className="h-7 gap-1 px-2 text-[11px]">
+                          {isInspecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <ShieldCheck className="h-3 w-3" />}
+                          {isInspecting ? "Inspecting…" : "Inspect"}
+                        </Button>
                         <Button size="sm" variant="outline" disabled={!img || running} onClick={() => { setFixing(f); setFixText(f.report?.correction ?? ""); }} className="h-7 gap-1 px-2 text-[11px]"><Sparkles className="h-3 w-3" />Correct</Button>
                         <Button size="sm" variant="outline" disabled={(f.versions?.length ?? 0) < 1} onClick={() => setVersionsOf(f.id)} className="h-7 gap-1 px-2 text-[11px]"><History className="h-3 w-3" />Versions{f.versions?.length ? ` (${f.versions.length})` : ""}</Button>
                         <IconBtn label="Download PNG" disabled={!img} onClick={() => img && downloadAs(img, fileName(f), "png")}><Download className="h-3 w-3" /></IconBtn>
@@ -845,27 +1129,6 @@ function BibleCard({ title, image, fields, onUpload, onClearImage }: {
           </label>
         ))}
       </div>
-    </div>
-  );
-}
-
-function QualityBadge({ report }: { report: InspectReport }) {
-  const [open, setOpen] = useState(false);
-  const tone = report.status === "approved" ? "text-primary" : "text-destructive";
-  const label = report.status === "approved" ? "Inspected · no issues" : report.status === "unresolved" ? `Unresolved · ${report.issues.length} issue(s)` : `${report.issues.length} issue(s) found`;
-  return (
-    <div className="rounded-md border border-border/50 p-1.5 text-[10px]">
-      <button onClick={() => setOpen(!open)} className={`flex w-full items-center gap-1 ${tone}`}>
-        {report.status === "approved" ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}{label}
-        <span className="ml-auto text-muted-foreground">{open ? "Hide" : "Report"}</span>
-      </button>
-      {open && (
-        <ul className="mt-1 space-y-0.5">
-          {report.checks.map((c, i) => (
-            <li key={i} className="flex gap-1"><span className={c.result === "issue" ? "text-destructive" : c.result === "pass" ? "text-primary" : "text-muted-foreground"}>{c.result === "issue" ? "✕" : c.result === "pass" ? "✓" : "?"}</span><span className="font-medium">{c.name}</span>{c.note && <span className="text-muted-foreground">— {c.note}</span>}</li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

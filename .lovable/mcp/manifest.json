@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "sdk_version": "3.6.0",
+  "path": "/mcp",
+  "auth": {
+    "type": "none"
+  },
+  "mcp": {
+    "server": {
+      "name": "scriptcraft-ai",
+      "version": "0.1.0",
+      "title": "ScriptCraft AI"
+    },
+    "tools": [
+      {
+        "name": "parse_screenplay",
+        "title": "Parse Screenplay",
+        "description": "Deterministically parse screenplay text into structured scenes, cast lists, and formatted screenplay elements.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "script": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200000,
+              "description": "Screenplay or rough script text to parse."
+            },
+            "includeElements": {
+              "type": "boolean",
+              "description": "Include line-by-line screenplay elements (default false)."
+            }
+          },
+          "required": [
+            "script"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_storyboard_presets",
+        "title": "List Storyboard Presets",
+        "description": "List supported visual styles, camera shot types, aspect ratios, and quality modes in ScriptCraft AI.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "validate_scene_inspection",
+        "title": "Validate Scene Inspection Input",
+        "description": "Validate whether a scene image data URL and screenplay context are ready for visual quality inspection.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "string",
+              "description": "Base64 PNG, JPEG, or WebP data URL of the scene image."
+            },
+            "heading": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Scene heading (e.g. INT. OFFICE - NIGHT)."
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Short description of what happens in the scene."
+            },
+            "keyMoment": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Primary visual moment to verify."
+            },
+            "location": {
+              "type": "string",
+              "maxLength": 400,
+              "description": "Location name and details."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}

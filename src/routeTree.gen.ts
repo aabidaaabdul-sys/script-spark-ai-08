@@ -10,36 +10,34 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ApiVoiceRouteImport } from './routes/api/voice'
-import { Route as ApiSbInspectRouteImport } from './routes/api/sb-inspect'
-import { Route as ApiSbImageRouteImport } from './routes/api/sb-image'
-import { Route as ApiSbAnalyzeRouteImport } from './routes/api/sb-analyze'
-import { Route as ApiCowriterRouteImport } from './routes/api/cowriter'
+import { Route as McpRouteImport } from './routes/mcp'
+import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as ApiConvertRouteImport } from './routes/api/convert'
+import { Route as ApiCowriterRouteImport } from './routes/api/cowriter'
+import { Route as ApiSbAnalyzeRouteImport } from './routes/api/sb-analyze'
+import { Route as ApiSbImageRouteImport } from './routes/api/sb-image'
+import { Route as ApiSbInspectRouteImport } from './routes/api/sb-inspect'
+import { Route as ApiVoiceRouteImport } from './routes/api/voice'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiVoiceRoute = ApiVoiceRouteImport.update({
-  id: '/api/voice',
-  path: '/api/voice',
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSbInspectRoute = ApiSbInspectRouteImport.update({
-  id: '/api/sb-inspect',
-  path: '/api/sb-inspect',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSbImageRoute = ApiSbImageRouteImport.update({
-  id: '/api/sb-image',
-  path: '/api/sb-image',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSbAnalyzeRoute = ApiSbAnalyzeRouteImport.update({
-  id: '/api/sb-analyze',
-  path: '/api/sb-analyze',
+const Char91DotwellKnownChar93OauthProtectedResourceRoute =
+  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiConvertRoute = ApiConvertRouteImport.update({
+  id: '/api/convert',
+  path: '/api/convert',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCowriterRoute = ApiCowriterRouteImport.update({
@@ -47,14 +45,31 @@ const ApiCowriterRoute = ApiCowriterRouteImport.update({
   path: '/api/cowriter',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiConvertRoute = ApiConvertRouteImport.update({
-  id: '/api/convert',
-  path: '/api/convert',
+const ApiSbAnalyzeRoute = ApiSbAnalyzeRouteImport.update({
+  id: '/api/sb-analyze',
+  path: '/api/sb-analyze',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSbImageRoute = ApiSbImageRouteImport.update({
+  id: '/api/sb-image',
+  path: '/api/sb-image',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSbInspectRoute = ApiSbInspectRouteImport.update({
+  id: '/api/sb-inspect',
+  path: '/api/sb-inspect',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiVoiceRoute = ApiVoiceRouteImport.update({
+  id: '/api/voice',
+  path: '/api/voice',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/mcp': typeof McpRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/convert': typeof ApiConvertRoute
   '/api/cowriter': typeof ApiCowriterRoute
   '/api/sb-analyze': typeof ApiSbAnalyzeRoute
@@ -64,6 +79,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/mcp': typeof McpRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/convert': typeof ApiConvertRoute
   '/api/cowriter': typeof ApiCowriterRoute
   '/api/sb-analyze': typeof ApiSbAnalyzeRoute
@@ -74,6 +91,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/mcp': typeof McpRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/convert': typeof ApiConvertRoute
   '/api/cowriter': typeof ApiCowriterRoute
   '/api/sb-analyze': typeof ApiSbAnalyzeRoute
@@ -85,6 +104,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/mcp'
+    | '/.well-known/oauth-protected-resource'
     | '/api/convert'
     | '/api/cowriter'
     | '/api/sb-analyze'
@@ -94,6 +115,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/mcp'
+    | '/.well-known/oauth-protected-resource'
     | '/api/convert'
     | '/api/cowriter'
     | '/api/sb-analyze'
@@ -103,6 +126,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/mcp'
+    | '/.well-known/oauth-protected-resource'
     | '/api/convert'
     | '/api/cowriter'
     | '/api/sb-analyze'
@@ -113,6 +138,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  McpRoute: typeof McpRoute
+  Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   ApiConvertRoute: typeof ApiConvertRoute
   ApiCowriterRoute: typeof ApiCowriterRoute
   ApiSbAnalyzeRoute: typeof ApiSbAnalyzeRoute
@@ -130,39 +157,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/voice': {
-      id: '/api/voice'
-      path: '/api/voice'
-      fullPath: '/api/voice'
-      preLoaderRoute: typeof ApiVoiceRouteImport
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/sb-inspect': {
-      id: '/api/sb-inspect'
-      path: '/api/sb-inspect'
-      fullPath: '/api/sb-inspect'
-      preLoaderRoute: typeof ApiSbInspectRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/sb-image': {
-      id: '/api/sb-image'
-      path: '/api/sb-image'
-      fullPath: '/api/sb-image'
-      preLoaderRoute: typeof ApiSbImageRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/sb-analyze': {
-      id: '/api/sb-analyze'
-      path: '/api/sb-analyze'
-      fullPath: '/api/sb-analyze'
-      preLoaderRoute: typeof ApiSbAnalyzeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/cowriter': {
-      id: '/api/cowriter'
-      path: '/api/cowriter'
-      fullPath: '/api/cowriter'
-      preLoaderRoute: typeof ApiCowriterRouteImport
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/convert': {
@@ -172,11 +178,49 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiConvertRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cowriter': {
+      id: '/api/cowriter'
+      path: '/api/cowriter'
+      fullPath: '/api/cowriter'
+      preLoaderRoute: typeof ApiCowriterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sb-analyze': {
+      id: '/api/sb-analyze'
+      path: '/api/sb-analyze'
+      fullPath: '/api/sb-analyze'
+      preLoaderRoute: typeof ApiSbAnalyzeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sb-image': {
+      id: '/api/sb-image'
+      path: '/api/sb-image'
+      fullPath: '/api/sb-image'
+      preLoaderRoute: typeof ApiSbImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sb-inspect': {
+      id: '/api/sb-inspect'
+      path: '/api/sb-inspect'
+      fullPath: '/api/sb-inspect'
+      preLoaderRoute: typeof ApiSbInspectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/voice': {
+      id: '/api/voice'
+      path: '/api/voice'
+      fullPath: '/api/voice'
+      preLoaderRoute: typeof ApiVoiceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  McpRoute: McpRoute,
+  Char91DotwellKnownChar93OauthProtectedResourceRoute:
+    Char91DotwellKnownChar93OauthProtectedResourceRoute,
   ApiConvertRoute: ApiConvertRoute,
   ApiCowriterRoute: ApiCowriterRoute,
   ApiSbAnalyzeRoute: ApiSbAnalyzeRoute,
