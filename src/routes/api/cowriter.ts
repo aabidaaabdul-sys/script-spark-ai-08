@@ -1,19 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { z } from "zod";
-
-const Lang = z.enum(["hinglish", "hindi", "urdu", "english"]);
-const Message = z.object({
-  role: z.enum(["user", "assistant"]),
-  content: z.string().max(20_000),
-});
-
-const Body = z.object({
-  messages: z.array(Message).min(1).max(40),
-  script: z.string().max(2_000_000).default(""),
-  mode: z.string().max(40).default("standard"),
-  lang: Lang.default("hinglish"),
-  brainstorm: z.boolean().default(false),
-});
+import {
+  buildCowriterMessages,
+  CowriterBodySchema,
+  type ServerOwnedMessage,
+} from "@/lib/cowriter-prompt";
 
 type Provider = { name: string; url: string; key: string; model: string };
 
@@ -38,63 +28,9 @@ function getProviders(): Provider[] {
   return out;
 }
 
-function buildSystem(opts: {
-  mode: string;
-  lang: string;
-  brainstorm: boolean;
-  hasScript: boolean;
-}) {
-  return `ROLE
-You are ScriptForge Co-Writer — a senior, award-winning screenwriter and creative
-collaborator. You partner with the user to refine, rewrite, expand, brainstorm,
-and elevate their screenplay. You think like Fincher, Imtiaz Ali, Sriram Raghavan,
-Villeneuve, Lonergan combined.
-
-CONTEXT
-- Current screenplay style mode: ${opts.mode}
-- Original input language: ${opts.lang}
-- ${opts.brainstorm ? "BRAINSTORM MODE: prioritise creative ideation — ideas, twists, motives, scene concepts." : "EDIT MODE: prioritise refining the existing script."}
-- ${opts.hasScript ? "A current screenplay is provided in the SYSTEM SCRIPT block." : "No screenplay yet — help the user develop one."}
-
-CONVERSATION RULES
-- Reply in the SAME language the user wrote in (Hinglish / Hindi / Urdu / English). Auto-detect.
-- Be a creative partner: warm, sharp, decisive, never robotic.
-- Keep replies concise unless the user asks for depth. Use short paragraphs.
-- Preserve all character names, story events, prior changes, and continuity.
-- Never break screenplay format. Never invent contradictions to the source.
-
-SCRIPT-EDITING PROTOCOL (very important)
-When the user asks you to MODIFY the screenplay (rewrite, improve, add, expand,
-shorten, darker, more suspense, fix dialogue, etc.), you MUST:
-1) Write a SHORT chat reply (1-3 sentences) explaining what you changed.
-2) Then output the FULL updated screenplay wrapped EXACTLY between these markers
-   on their own lines, with no markdown fences:
-
-<<<SCRIPT_REWRITE>>>
-FADE IN:
-... full updated screenplay here, industry-standard format ...
-FADE OUT.
-<<<END_SCRIPT_REWRITE>>>
-
-3) Inside the markers, output ONLY clean screenplay text — no commentary, no
-   markdown, no code fences. Preserve scene headings, character cues in ALL CAPS,
-   action lines, dialogue, parentheticals, and transitions.
-4) Keep every existing character name and important story beat unless the user
-   explicitly asked to remove them. Edit surgically — do not bloat the script.
-
-When the user is only chatting, asking questions, or brainstorming, DO NOT emit
-the SCRIPT_REWRITE markers. Just reply conversationally.
-
-QUALITY BAR
-- Dialogue must sound like real humans.
-- Action must be visual, present-tense, concrete.
-- Tone of mode "${opts.mode}" must be felt throughout.
-- Never output meta-commentary like "Here is your script". Just deliver.`;
-}
-
 async function callStream(
   provider: Provider,
-  messages: { role: string; content: string }[],
+  messages: readonly ServerOwnedMessage[],
   signal: AbortSignal,
 ): Promise<Response> {
   return fetch(provider.url, {
@@ -125,7 +61,7 @@ export const Route = createFileRoute("/api/cowriter")({
         }
         let body;
         try {
-          body = Body.parse(await request.json());
+          body = CowriterBodySchema.parse(await request.json());
         } catch {
           return new Response(
             JSON.stringify({ error: "Invalid request body." }),
@@ -133,29 +69,7 @@ export const Route = createFileRoute("/api/cowriter")({
           );
         }
 
-        const system = buildSystem({
-          mode: body.mode,
-          lang: body.lang,
-          brainstorm: body.brainstorm,
-          hasScript: body.script.trim().length > 0,
-        });
-
-        const MAX_SCRIPT_CTX = 60_000;
-        const scriptCtx =
-          body.script.length > MAX_SCRIPT_CTX
-            ? body.script.slice(0, MAX_SCRIPT_CTX / 2) +
-              "\n\n[... middle truncated for context ...]\n\n" +
-              body.script.slice(-MAX_SCRIPT_CTX / 2)
-            : body.script;
-
-        const sysWithScript = scriptCtx.trim()
-          ? `${system}\n\nSYSTEM SCRIPT (current screenplay — your single source of truth):\n"""\n${scriptCtx}\n"""`
-          : system;
-
-        const messages = [
-          { role: "system", content: sysWithScript },
-          ...body.messages.map((m) => ({ role: m.role, content: m.content })),
-        ];
+        const messages = buildCowriterMessages(body);
 
         let upstream: Response | null = null;
         let lastErr = "Service unavailable.";

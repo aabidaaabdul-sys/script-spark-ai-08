@@ -153,12 +153,20 @@ export function CoWriterChat({
       };
 
       try {
+        const priorHistory = messages
+          .filter((m) => !m.pending && m.content.trim().length > 0)
+          .slice(-39)
+          .map((m) => ({
+            speaker: m.role === "assistant" ? ("cowriter" as const) : ("user" as const),
+            content: m.content,
+          }));
         const res = await fetch("/api/cowriter", {
           method: "POST",
           signal: ctrl.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            messages: history.map(({ role, content }) => ({ role, content })),
+            prompt: trimmed,
+            history: priorHistory,
             script,
             mode,
             lang,
