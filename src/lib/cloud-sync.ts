@@ -4,7 +4,10 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { hash, parseScenes } from "./screenplay";
-import { getProject as getLocalStoryboard } from "./storyboard-store";
+import { getProject as getLocalStoryboard, getAsset as getLocalStoryboardAsset } from "./storyboard-store";
+import { CloudVersionConflictError } from "./cloud-sync-engine";
+import { dataUrlToBlob } from "./storyboard-cloud-adapter";
+import type { Json } from "@/integrations/supabase/types";
 
 export type CloudProjectRow = {
   id: string;
@@ -16,6 +19,17 @@ export type CloudProjectRow = {
 };
 
 export type PrivateBucket = "recordings" | "audio-derived" | "storyboard-images";
+
+export type CloudProjectSnapshot = {
+  projectId: string;
+  title: string;
+  language: string;
+  mode: string;
+  version: number;
+  originalScript: string;
+  englishScript: string;
+  meaningScript: string;
+};
 
 /** Upload a private binary to owner-scoped Storage path with exponential backoff retry. */
 export async function uploadPrivateAssetWithRetry(opts: {
@@ -68,48 +82,92 @@ export async function uploadPrivateAssetWithRetry(opts: {
   throw new Error(lastErr instanceof Error ? lastErr.message : "Upload failed after retries.");
 }
 
-/** Save current workspace draft (original, structured English, meaning) to cloud with scene indexing. */
+/**
+ * Save current workspace draft (original, structured English, meaning) to cloud with:
+ * - Idempotency key on creation (network retries never create duplicate projects)
+ * - Optimistic concurrency (`expectedVersion`) throwing CloudVersionConflictError on stale writes
+ * - Complete-output tracking (`is_complete`, `generation_status`) & `parent_version_id` lineage
+ * - Deterministic screenplay parser scene & dialogue indexing without mutating script text
+ */
 export async function saveDraftToCloudProject(opts: {
   userId: string;
   projectId?: string;
   expectedVersion?: number;
+  clientIdempotencyKey?: string;
   title: string;
   language: string;
   mode: string;
   originalScript: string;
   englishScript: string;
   meaningScript: string;
+  saveKind?: "autosave" | "manual" | "revision";
 }): Promise<{ projectId: string; version: number }> {
   let projectId = opts.projectId;
   let nextVersion = 1;
+  const cleanTitle = opts.title.trim().slice(0, 120) || "Untitled Project";
 
   if (!projectId) {
-    const { data, error } = await supabase
-      .from("projects")
-      .insert({
-        owner_id: opts.userId,
-        title: opts.title.trim().slice(0, 120) || "Untitled Project",
-        language: opts.language,
-        mode: opts.mode,
-        version: 1,
-      })
-      .select("id, version")
-      .single();
-    if (error || !data) throw new Error(error?.message || "Could not create cloud project.");
-    projectId = data.id;
-    nextVersion = data.version;
-    await supabase.from("storyboards").insert({
-      owner_id: opts.userId,
-      project_id: projectId,
-      settings: { style: "cinematic", customStyle: "", aspect: "16:9", quality: "cinematic" },
-      settings_version: 1,
-    });
+    if (opts.clientIdempotencyKey) {
+      const { data: existing } = await supabase
+        .from("projects")
+        .select("id, version")
+        .eq("owner_id", opts.userId)
+        .eq("client_idempotency_key", opts.clientIdempotencyKey)
+        .maybeSingle();
+      if (existing) {
+        projectId = existing.id;
+        nextVersion = existing.version;
+      }
+    }
+
+    if (!projectId) {
+      const { data, error } = await supabase
+        .from("projects")
+        .insert({
+          owner_id: opts.userId,
+          title: cleanTitle,
+          language: opts.language,
+          mode: opts.mode,
+          version: 1,
+          ...(opts.clientIdempotencyKey ? { client_idempotency_key: opts.clientIdempotencyKey } : {}),
+        })
+        .select("id, version")
+        .single();
+
+      if (error) {
+        if (error.code === "23505" && opts.clientIdempotencyKey) {
+          const { data: raced } = await supabase
+            .from("projects")
+            .select("id, version")
+            .eq("owner_id", opts.userId)
+            .eq("client_idempotency_key", opts.clientIdempotencyKey)
+            .maybeSingle();
+          if (raced) {
+            projectId = raced.id;
+            nextVersion = raced.version;
+          } else {
+            throw new Error(error.message);
+          }
+        } else {
+          throw new Error(error.message || "Could not create cloud project.");
+        }
+      } else if (data) {
+        projectId = data.id;
+        nextVersion = data.version;
+        await supabase.from("storyboards").insert({
+          owner_id: opts.userId,
+          project_id: projectId,
+          settings: { style: "cinematic", customStyle: "", aspect: "16:9", quality: "cinematic" },
+          settings_version: 1,
+        });
+      }
+    }
   } else {
     const expected = opts.expectedVersion ?? 1;
     const { data, error } = await supabase
       .from("projects")
       .update({
-        title: opts.title.trim().slice(0, 120) || "Untitled Project",
+        title: cleanTitle,
         language: opts.language,
         mode: opts.mode,
         version: expected + 1,
@@ -119,13 +177,36 @@ export async function saveDraftToCloudProject(opts: {
       .select("id, version")
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (!data) throw new Error("Project was updated elsewhere (version conflict). Reload to sync.");
+    if (!data) {
+      const { data: latestRow } = await supabase
+        .from("projects")
+        .select("version")
+        .eq("id", projectId)
+        .maybeSingle();
+      throw new CloudVersionConflictError(projectId, expected, latestRow?.version ?? null);
+    }
     nextVersion = data.version;
   }
 
-  const kinds: { kind: "original" | "structured" | "meaning"; content: string }[] = [
+  if (!projectId) throw new Error("Could not resolve cloud project ID.");
+
+  await supabase.from("project_settings").upsert(
+    {
+      project_id: projectId,
+      owner_id: opts.userId,
+      autosave_enabled: true,
+      default_mode: opts.mode,
+      default_language: opts.language,
+      version: nextVersion,
+    },
+    { onConflict: "project_id" },
+  );
+
+  const structuredKind: "structured" | "revision" =
+    opts.saveKind === "revision" ? "revision" : "structured";
+  const kinds: { kind: "original" | "structured" | "meaning" | "revision"; content: string }[] = [
     { kind: "original", content: opts.originalScript },
-    { kind: "structured", content: opts.englishScript },
+    { kind: structuredKind, content: opts.englishScript },
     { kind: "meaning", content: opts.meaningScript },
   ];
 
@@ -152,13 +233,20 @@ export async function saveDraftToCloudProject(opts: {
         kind: item.kind,
         content: item.content,
         checksum,
+        is_complete: true,
+        generation_status: "complete",
+        parent_version_id: latest?.id ?? null,
       })
       .select("id")
       .single();
     if (verErr || !ver) continue;
 
     // Index parsed scenes + dialogue lines for structured (or original if structured missing)
-    if (item.kind === "structured" || (item.kind === "original" && !opts.englishScript.trim())) {
+    if (
+      item.kind === "structured" ||
+      item.kind === "revision" ||
+      (item.kind === "original" && !opts.englishScript.trim())
+    ) {
       const parsed = parseScenes(item.content);
       for (const sc of parsed) {
         const { data: sceneRow } = await supabase
@@ -196,8 +284,45 @@ export async function saveDraftToCloudProject(opts: {
   return { projectId, version: nextVersion };
 }
 
+/** Load the latest complete snapshot of a cloud project for refresh recovery or conflict resolution. */
+export async function loadCloudProjectSnapshot(projectId: string): Promise<CloudProjectSnapshot | null> {
+  const { data: project, error } = await supabase
+    .from("projects")
+    .select("id, title, language, mode, version")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error || !project) return null;
+
+  const { data: versions } = await supabase
+    .from("script_versions")
+    .select("kind, content, version_no, is_complete")
+    .eq("project_id", projectId)
+    .eq("is_complete", true)
+    .order("version_no", { ascending: false })
+    .limit(40);
+
+  const latestByKind = new Map<string, string>();
+  for (const v of versions ?? []) {
+    if (!latestByKind.has(v.kind)) latestByKind.set(v.kind, v.content);
+  }
+
+  return {
+    projectId: project.id,
+    title: project.title,
+    language: project.language,
+    mode: project.mode,
+    version: project.version,
+    originalScript: latestByKind.get("original") ?? "",
+    englishScript: latestByKind.get("revision") ?? latestByKind.get("structured") ?? "",
+    meaningScript: latestByKind.get("meaning") ?? "",
+  };
+}
+
 /** Import browser-local draft + local storyboard metadata into a new private cloud project. Local copies stay intact. */
-export async function importLocalWorkspaceToCloud(userId: string): Promise<{ projectId: string; importedFrames: number }> {
+export async function importLocalWorkspaceToCloud(
+  userId: string,
+  clientIdempotencyKey?: string,
+): Promise<{ projectId: string; version: number; importedFrames: number; uploadedImages: number }> {
   const rawDraft =
     typeof localStorage !== "undefined"
       ? localStorage.getItem("scriptforge.input.v2") ?? localStorage.getItem("scriptforge.draft.v1") ?? ""
@@ -208,8 +333,9 @@ export async function importLocalWorkspaceToCloud(userId: string): Promise<{ pro
       : "standard";
   const title = rawDraft.trim().split("\n")[0]?.slice(0, 60) || "Imported Browser Draft";
 
-  const { projectId } = await saveDraftToCloudProject({
+  const { projectId, version } = await saveDraftToCloudProject({
     userId,
+    ...(clientIdempotencyKey ? { clientIdempotencyKey } : {}),
     title,
     language: "hinglish",
     mode,
@@ -219,13 +345,21 @@ export async function importLocalWorkspaceToCloud(userId: string): Promise<{ pro
   });
 
   let importedFrames = 0;
+  let uploadedImages = 0;
   try {
     const localSb = await getLocalStoryboard<{
       style?: string;
       customStyle?: string;
       aspect?: string;
       quality?: string;
-      frames?: Array<{ heading?: string; originalPrompt?: string; editedPrompt?: string; status?: string }>;
+      frames?: Array<{
+        id?: string;
+        heading?: string;
+        originalPrompt?: string;
+        editedPrompt?: string;
+        imageKey?: string;
+        status?: string;
+      }>;
     }>("default");
     if (localSb) {
       const { data: sbRow } = await supabase
@@ -236,21 +370,51 @@ export async function importLocalWorkspaceToCloud(userId: string): Promise<{ pro
             customStyle: (localSb.customStyle ?? "").slice(0, 300),
             aspect: localSb.aspect ?? "16:9",
             quality: localSb.quality ?? "cinematic",
-          },
+          } as unknown as Json,
         })
         .eq("project_id", projectId)
         .select("id")
         .single();
       if (sbRow && Array.isArray(localSb.frames) && localSb.frames.length) {
-        const rows = localSb.frames.slice(0, 80).map((f, idx) => ({
-          owner_id: userId,
-          storyboard_id: sbRow.id,
-          order_index: idx,
-          heading: (f.heading ?? `Scene ${idx + 1}`).slice(0, 200),
-          original_prompt: (f.originalPrompt ?? "").slice(0, 4000),
-          edited_prompt: f.editedPrompt ? f.editedPrompt.slice(0, 4000) : null,
-          status: "idle" as const,
-        }));
+        const rows = [];
+        for (let idx = 0; idx < Math.min(localSb.frames.length, 80); idx++) {
+          const f = localSb.frames[idx];
+          if (!f) continue;
+          let assetId: string | null = null;
+          if (f.imageKey) {
+            const localImg = await getLocalStoryboardAsset(f.imageKey).catch(() => undefined);
+            if (localImg?.dataUrl?.startsWith("data:image/")) {
+              try {
+                const { blob, mimeType, ext } = dataUrlToBlob(localImg.dataUrl);
+                const safeKey = f.imageKey.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+                const uploaded = await uploadPrivateAssetWithRetry({
+                  userId,
+                  projectId,
+                  bucket: "storyboard-images",
+                  type: "image",
+                  objectSubpath: `frames/${safeKey}.${ext}`,
+                  blob,
+                  mimeType,
+                  metadata: { imageKey: f.imageKey, imported: true },
+                });
+                assetId = uploaded.assetId;
+                uploadedImages += 1;
+              } catch {
+                // Keep frame metadata even if an individual image fails; local copy stays intact
+              }
+            }
+          }
+          rows.push({
+            owner_id: userId,
+            storyboard_id: sbRow.id,
+            order_index: idx,
+            heading: (f.heading ?? `Scene ${idx + 1}`).slice(0, 200),
+            original_prompt: (f.originalPrompt ?? "").slice(0, 4000),
+            edited_prompt: f.editedPrompt ? f.editedPrompt.slice(0, 4000) : null,
+            status: assetId ? ("completed" as const) : ("idle" as const),
+            current_asset_id: assetId,
+          });
+        }
         const { error } = await supabase.from("storyboard_frames").insert(rows);
         if (!error) importedFrames = rows.length;
       }
@@ -259,7 +423,7 @@ export async function importLocalWorkspaceToCloud(userId: string): Promise<{ pro
     // Local storyboard optional
   }
 
-  return { projectId, importedFrames };
+  return { projectId, version, importedFrames, uploadedImages };
 }
 
 /** Clean up orphaned pending/failed/deleted asset records and their storage objects for the signed-in owner. */

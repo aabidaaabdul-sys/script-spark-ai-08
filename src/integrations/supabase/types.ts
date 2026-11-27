@@ -499,8 +499,53 @@ export type Database = {
         }
         Relationships: []
       }
+      project_settings: {
+        Row: {
+          autosave_enabled: boolean
+          created_at: string
+          default_language: string
+          default_mode: string
+          owner_id: string
+          preferences: Json
+          project_id: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          autosave_enabled?: boolean
+          created_at?: string
+          default_language?: string
+          default_mode?: string
+          owner_id?: string
+          preferences?: Json
+          project_id: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          autosave_enabled?: boolean
+          created_at?: string
+          default_language?: string
+          default_mode?: string
+          owner_id?: string
+          preferences?: Json
+          project_id?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_settings_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
+          client_idempotency_key: string | null
           created_at: string
           id: string
           language: string
@@ -511,6 +556,7 @@ export type Database = {
           version: number
         }
         Insert: {
+          client_idempotency_key?: string | null
           created_at?: string
           id?: string
           language?: string
@@ -521,6 +567,7 @@ export type Database = {
           version?: number
         }
         Update: {
+          client_idempotency_key?: string | null
           created_at?: string
           id?: string
           language?: string
@@ -672,9 +719,12 @@ export type Database = {
           checksum: string
           content: string
           created_at: string
+          generation_status: string
           id: string
+          is_complete: boolean
           kind: string
           owner_id: string
+          parent_version_id: string | null
           project_id: string
           updated_at: string
           version_no: number
@@ -683,9 +733,12 @@ export type Database = {
           checksum?: string
           content?: string
           created_at?: string
+          generation_status?: string
           id?: string
+          is_complete?: boolean
           kind: string
           owner_id?: string
+          parent_version_id?: string | null
           project_id: string
           updated_at?: string
           version_no?: number
@@ -694,14 +747,24 @@ export type Database = {
           checksum?: string
           content?: string
           created_at?: string
+          generation_status?: string
           id?: string
+          is_complete?: boolean
           kind?: string
           owner_id?: string
+          parent_version_id?: string | null
           project_id?: string
           updated_at?: string
           version_no?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "script_versions_parent_version_id_fkey"
+            columns: ["parent_version_id"]
+            isOneToOne: false
+            referencedRelation: "script_versions"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "script_versions_project_id_fkey"
             columns: ["project_id"]
@@ -887,6 +950,20 @@ export type Database = {
           _project_id?: string
         }
         Returns: string
+      }
+      storage_path_owned_by_user: {
+        Args: { _object_name: string }
+        Returns: boolean
+      }
+      user_owns_project: { Args: { _project_id: string }; Returns: boolean }
+      user_owns_scene: { Args: { _scene_id: string }; Returns: boolean }
+      user_owns_script_version: {
+        Args: { _version_id: string }
+        Returns: boolean
+      }
+      user_owns_storyboard: {
+        Args: { _storyboard_id: string }
+        Returns: boolean
       }
     }
     Enums: {

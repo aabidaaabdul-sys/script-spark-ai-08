@@ -1,0 +1,20 @@
+REVOKE ALL ON TABLE
+  public.profiles,
+  public.projects,
+  public.project_settings,
+  public.script_versions,
+  public.scenes,
+  public.dialogue_lines,
+  public.storyboards,
+  public.storyboard_frames,
+  public.storyboard_settings_history,
+  public.assets,
+  public.dubbing_sessions,
+  public.recording_takes,
+  public.audio_tracks,
+  public.audio_clips,
+  public.export_jobs,
+  public.mcp_grants,
+  public.mcp_rate_limits,
+  public.audit_events
+FROM anon;

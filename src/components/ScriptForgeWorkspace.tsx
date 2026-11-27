@@ -22,6 +22,9 @@ import {
   Bot,
   Undo2,
   Cloud,
+  CloudOff,
+  AlertTriangle,
+  RefreshCw,
   LogIn,
   User as UserIcon,
 } from "lucide-react";
@@ -31,7 +34,7 @@ import { VoiceStudio } from "@/components/VoiceStudio";
 import { DubbingStudio } from "@/components/dubbing/DubbingStudio";
 import { VisualStoryboard } from "@/components/VisualStoryboard";
 import { useAuth } from "@/hooks/useAuth";
-import { saveDraftToCloudProject } from "@/lib/cloud-sync";
+import { useCloudAutosave } from "@/hooks/useCloudAutosave";
 
 const STORAGE_KEY = "scriptforge.input.v2";
 const MODE_KEY = "scriptforge.mode.v2";
@@ -442,8 +445,35 @@ export function ScriptForgeWorkspace() {
 
   const isBusy = stage.kind === "thinking" || stage.kind === "streaming";
   const { user, profile } = useAuth();
-  const [cloudProject, setCloudProject] = useState<{ id: string; version: number } | null>(null);
-  const [savingCloud, setSavingCloud] = useState(false);
+  const derivedTitle = (output.trim() || input.trim()).split("\n")[0]?.slice(0, 60) || "Untitled Script";
+  const {
+    cloudProject,
+    syncState,
+    showImportPrompt,
+    saveNow,
+    saveAsNewCopy,
+    reloadFromCloud,
+    dismissImportPrompt,
+  } = useCloudAutosave({
+    userId: user?.id ?? null,
+    title: derivedTitle,
+    language: detectedLang,
+    mode,
+    originalScript: input,
+    englishScript: output,
+    meaningScript: hinglish,
+    isGenerating: isBusy,
+    isTranslating: hinglishBusy,
+    onApplySnapshot: useCallback((snap) => {
+      setInput(snap.originalScript);
+      setOutput(snap.englishScript);
+      setHinglish(snap.meaningScript);
+      const validMode = MODES.find((m) => m.id === snap.mode)?.id;
+      if (validMode) setMode(validMode);
+      toast.success(`Loaded cloud version v${snap.version}.`);
+    }, []),
+  });
+  const savingCloud = syncState.status === "saving";
 
   const handleSaveToCloud = useCallback(async () => {
     if (!user) return;
@@ -451,27 +481,13 @@ export function ScriptForgeWorkspace() {
       toast.error("Write or generate a script before saving to the cloud.");
       return;
     }
-    setSavingCloud(true);
-    try {
-      const title = (output.trim() || input.trim()).split("\n")[0]?.slice(0, 60) || "Untitled Script";
-      const saved = await saveDraftToCloudProject({
-        userId: user.id,
-        ...(cloudProject ? { projectId: cloudProject.id, expectedVersion: cloudProject.version } : {}),
-        title,
-        language: detectedLang,
-        mode,
-        originalScript: input,
-        englishScript: output,
-        meaningScript: hinglish,
-      });
-      setCloudProject({ id: saved.projectId, version: saved.version });
-      toast.success(`Saved to Cloud (v${saved.version})`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Cloud save failed.");
-    } finally {
-      setSavingCloud(false);
+    if (isBusy || hinglishBusy) {
+      toast.error("Wait for generation to finish so incomplete output is not saved.");
+      return;
     }
-  }, [cloudProject, detectedLang, hinglish, input, mode, output, user]);
+    const saved = await saveNow();
+    if (saved) toast.success(`Saved to Cloud (v${saved.version})`);
+  }, [hinglishBusy, input, isBusy, output, saveNow, user]);
 
   const progressPct =
     stage.kind === "streaming"
@@ -522,12 +538,30 @@ export function ScriptForgeWorkspace() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={savingCloud}
+                disabled={savingCloud || isBusy || hinglishBusy}
                 onClick={handleSaveToCloud}
                 className="gap-1.5 text-xs"
               >
-                {savingCloud ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5 text-primary" />}
-                {cloudProject ? `Save Cloud (v${cloudProject.version})` : "Save to Cloud"}
+                {savingCloud ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : syncState.status === "offline" ? (
+                  <CloudOff className="h-3.5 w-3.5 text-amber-400" />
+                ) : syncState.status === "conflict" || syncState.status === "error" ? (
+                  <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-primary" />
+                )}
+                {syncState.status === "saving"
+                  ? "Saving…"
+                  : syncState.status === "offline"
+                    ? "Offline · Local Safe"
+                    : syncState.status === "conflict"
+                      ? "Sync Conflict"
+                      : syncState.status === "error"
+                        ? "Retry Cloud Save"
+                        : cloudProject
+                          ? `Synced v${cloudProject.version}`
+                          : "Save to Cloud"}
               </Button>
               <Link
                 to="/projects"
@@ -552,6 +586,53 @@ export function ScriptForgeWorkspace() {
           </div>
         </div>
       </header>
+
+      {/* Explicit opt-in local draft import prompt (never silently uploads local browser drafts) */}
+      {showImportPrompt && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 px-4 py-2.5 text-xs">
+          <p className="text-foreground">
+            You have a local draft saved in this browser. Import it to your private cloud account? Your local copy will remain untouched.
+          </p>
+          <div className="flex items-center gap-2">
+            <Button size="sm" className="h-7 text-xs" disabled={savingCloud} onClick={handleSaveToCloud}>
+              Import to Cloud
+            </Button>
+            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={dismissImportPrompt}>
+              Keep Local Only
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Optimistic concurrency conflict resolution bar */}
+      {syncState.status === "conflict" && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2.5 text-xs">
+          <span className="flex items-center gap-2 text-foreground">
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+            {syncState.message}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => void reloadFromCloud()}>
+              <RefreshCw className="h-3 w-3" /> Reload Cloud Copy
+            </Button>
+            <Button size="sm" className="h-7 text-xs" onClick={() => void saveAsNewCopy()}>
+              Save as New Copy
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud error / offline notice */}
+      {(syncState.status === "error" || syncState.status === "offline") && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/70 px-4 py-2.5 text-xs text-muted-foreground">
+          <span>{syncState.message}</span>
+          {syncState.status === "error" && (
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleSaveToCloud}>
+              Retry Save
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Mode selector */}
       <section className="mt-7">
@@ -896,6 +977,8 @@ Example:
         englishScript={output}
         meaningScript={hinglish}
         meaningLang={detectedLang}
+        userId={user?.id ?? null}
+        cloudProjectId={user ? cloudProject?.id ?? null : null}
       />
       {/* Footer trust strip */}
       <footer className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-border/40 pt-5 text-[11px] text-muted-foreground sm:flex-row">

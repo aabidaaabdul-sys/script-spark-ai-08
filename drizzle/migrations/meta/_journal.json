@@ -8,6 +8,27 @@
       "when": 1795778943357,
       "tag": "0000_scriptcraft_phase1_dubbing_mcp_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795779690741,
+      "tag": "0001_phase1_foundation_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795779713317,
+      "tag": "0002_script_versions_allow_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795780038063,
+      "tag": "0003_revoke_anon_private_tables",
+      "breakpoints": true
     }
   ]
 }

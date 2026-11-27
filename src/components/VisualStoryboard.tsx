@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import {
   Clapperboard, Wand2, Loader2, RefreshCw, Download, Trash2, Square, Copy, Pencil,
-  GripVertical, ChevronUp, ChevronDown, FileText, Archive, LayoutGrid, ScanSearch, Upload, X, CheckCircle2, AlertTriangle, ShieldCheck, Sparkles, History, ImageUp,
+  GripVertical, ChevronUp, ChevronDown, FileText, Archive, LayoutGrid, ScanSearch, Upload, X, CheckCircle2, AlertTriangle, ShieldCheck, Sparkles, History, ImageUp, Cloud,
 } from "lucide-react";
 import { parseScenes, parseElements, type ParsedScene } from "@/lib/screenplay";
 import {
@@ -29,6 +29,7 @@ import { SceneInspectionPanel } from "@/components/SceneInspectionPanel";
 import { runWebMCPTool } from "@/lib/webmcp-telemetry";
 import { getAsset, getProject, putAsset, putProject, deleteAsset } from "@/lib/storyboard-store";
 import { downloadDataUrl, exportContactSheet, exportPdf, exportZip, fileName, type PdfOptions } from "@/lib/storyboard-export";
+import { syncStoryboardToCloud } from "@/lib/storyboard-cloud-adapter";
 
 const PROJECT_ID = "default";
 const BATCH = 8;
@@ -115,12 +116,21 @@ const sleep = (ms: number, signal: AbortSignal) =>
   });
 
 export function VisualStoryboard({
-  originalScript, englishScript, meaningScript, meaningLang,
-}: { originalScript: string; englishScript: string; meaningScript: string; meaningLang: string }) {
+  originalScript, englishScript, meaningScript, meaningLang, userId = null, cloudProjectId = null,
+}: {
+  originalScript: string;
+  englishScript: string;
+  meaningScript: string;
+  meaningLang: string;
+  userId?: string | null;
+  cloudProjectId?: string | null;
+}) {
   const [source, setSource] = useState<"english" | "original" | "meaning">("english");
   const [p, setP] = useState<Project>({ frames: [], characters: [], locations: [], style: "cinematic", customStyle: "", aspect: "16:9", title: "Untitled Project" });
   const [images, setImages] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
+  const [sbSync, setSbSync] = useState<"local" | "syncing" | "synced" | "error">("local");
+  const uploadedAssetMapRef = useRef<Map<string, string>>(new Map());
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -178,6 +188,42 @@ export function VisualStoryboard({
     const t = setTimeout(() => { putProject(PROJECT_ID, p).catch(() => toast.error("Could not save storyboard in this browser (storage full?).")); }, 400);
     return () => clearTimeout(t);
   }, [p, loaded]);
+
+  // Signed-in cloud sync adapter: mirrors storyboard settings, frame metadata, and private image binaries without altering IndexedDB local copy
+  const triggerStoryboardCloudSync = useCallback(async () => {
+    if (!userId || !cloudProjectId || !loaded) return;
+    setSbSync("syncing");
+    try {
+      await syncStoryboardToCloud({
+        userId,
+        projectId: cloudProjectId,
+        storyboard: {
+          style: pRef.current.style,
+          customStyle: pRef.current.customStyle,
+          aspect: pRef.current.aspect,
+          ...(pRef.current.quality ? { quality: pRef.current.quality } : {}),
+          frames: pRef.current.frames,
+        },
+        images: imagesRef.current,
+        uploadedAssetMap: uploadedAssetMapRef.current,
+      });
+      setSbSync("synced");
+    } catch {
+      setSbSync("error");
+    }
+  }, [cloudProjectId, loaded, userId]);
+
+  useEffect(() => {
+    if (!userId || !cloudProjectId) {
+      setSbSync("local");
+      return;
+    }
+    if (!loaded || running) return;
+    const t = setTimeout(() => {
+      void triggerStoryboardCloudSync();
+    }, 1800);
+    return () => clearTimeout(t);
+  }, [cloudProjectId, loaded, p, running, triggerStoryboardCloudSync, userId]);
 
   const patchFrame = useCallback((id: string, patch: Partial<StoryFrame>) => {
     setP((prev) => ({ ...prev, frames: prev.frames.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
@@ -755,6 +801,28 @@ export function VisualStoryboard({
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span className="rounded-full border border-border/50 px-2.5 py-1">{parsedScenes.length} scenes detected</span>
           {p.frames.length > 0 && <span className="rounded-full border border-border/50 px-2.5 py-1">{counts.completed}/{p.frames.length} images</span>}
+          {userId && cloudProjectId ? (
+            <button
+              type="button"
+              onClick={() => void triggerStoryboardCloudSync()}
+              className="inline-flex items-center gap-1 rounded-full border border-border/50 px-2.5 py-1 hover:border-primary/60"
+            >
+              {sbSync === "syncing" ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Cloud className={`h-3 w-3 ${sbSync === "error" ? "text-destructive" : "text-primary"}`} />
+              )}
+              {sbSync === "syncing"
+                ? "Syncing storyboard…"
+                : sbSync === "synced"
+                  ? "Storyboard synced"
+                  : sbSync === "error"
+                    ? "Sync failed · Retry"
+                    : "Sync storyboard"}
+            </button>
+          ) : (
+            <span className="rounded-full border border-border/50 px-2.5 py-1">Browser local</span>
+          )}
         </div>
       </header>
 
