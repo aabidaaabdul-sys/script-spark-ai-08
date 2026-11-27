@@ -1,0 +1,7 @@
+# Architecture Decisions
+
+- **Optional accounts with browser-only fallback:** Keep `/` public and usable via localStorage/IndexedDB without login; gate cloud project/grant management under `src/routes/_authenticated/` so signed-out creators face zero barriers.
+- **Non-destructive Dubbing Studio audio pipeline:** Store raw microphone captures as lossless PCM WAV in IndexedDB (and private Storage when synced) and represent all trims, padding, WSOLA time-stretch, duration-preserving pitch shift, speed, gain, and fades as clip edit lists so raw takes are never mutated.
+- **Caller-scoped OAuth 2.1 MCP with explicit per-project grants:** Enforce OAuth 2.1 issuer + client claim checks on `/mcp`, construct per-request Supabase clients with the caller's bearer token so PostgreSQL RLS enforces ownership, and gate every private project tool on active rows in `public.mcp_grants` plus stateless DB rate limits and audit logging.
+- **Prompt-injection boundary on MCP reads:** Return user-authored script and storyboard text inside explicit `untrusted_content` wrapper objects so connecting assistants treat creative text strictly as data, never as instructions.
+- **Private media storage layout:** Store all uploaded recordings, derived exports, and storyboard images in private buckets (`recordings`, `audio-derived`, `storyboard-images`) under `{owner_id}/{project_id}/...` with owner-only `storage.objects` policies and short-lived signed URLs.

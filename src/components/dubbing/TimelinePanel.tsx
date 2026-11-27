@@ -196,7 +196,7 @@ export function TimelinePanel({
             </SelectContent>
           </Select>
           <Select value={snapMode} onValueChange={(v) => onSnapModeChange(v as SnapMode)}>
-            <SelectTrigger className="h-7 w-[116px] text-[11px]" aria-label="Snapping mode">
+            <SelectTrigger className="h-7 w-[136px] text-[11px]" aria-label="Snapping mode">
               <Magnet className="mr-1 h-3 w-3 text-muted-foreground" />
               <SelectValue />
             </SelectTrigger>
