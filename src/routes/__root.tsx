@@ -1,4 +1,8 @@
+import { useState } from "react";
 import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider } from "@/hooks/useAuth";
 
 import appCss from "../styles.css?url";
 
@@ -29,18 +33,12 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "ScriptForge transforms rough scripts into cinematic English screenplays and generates emotion-aware voice narration." },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "ScriptForge transforms rough scripts into cinematic English screenplays and generates emotion-aware voice narration." },
+      { title: "ScriptForge — Screenplay, Voice, Dubbing & Storyboard Studio" },
+      { name: "description", content: "Transform rough scripts into cinematic English screenplays with voice narration, dubbing studio, and visual storyboards." },
+      { property: "og:title", content: "ScriptForge" },
+      { property: "og:description", content: "Transform rough scripts into cinematic English screenplays with voice narration, dubbing studio, and visual storyboards." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@Lovable" },
-      { name: "twitter:title", content: "Lovable App" },
-      { name: "twitter:description", content: "ScriptForge transforms rough scripts into cinematic English screenplays and generates emotion-aware voice narration." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/9e995955-09ae-4d96-901c-9fc0918b059d/id-preview-d76f8fb2--be599f4d-075f-4e7a-8e54-7d5b31516628.lovable.app-1776932934254.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/9e995955-09ae-4d96-901c-9fc0918b059d/id-preview-d76f8fb2--be599f4d-075f-4e7a-8e54-7d5b31516628.lovable.app-1776932934254.png" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -72,5 +70,13 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
-  return <Outlet />;
+  const [queryClient] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <Outlet />
+        <Toaster theme="dark" position="top-center" />
+      </AuthProvider>
+    </QueryClientProvider>
+  );
 }

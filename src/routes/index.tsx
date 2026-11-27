@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ScriptForgeWorkspace } from "@/components/ScriptForgeWorkspace";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { Toaster } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -13,14 +12,16 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Paste rough Hinglish or broken English. Get polished, professional, YouTube-ready English scripts instantly. No login required.",
+          "Convert rough Hinglish or broken English into polished screenplays, voiceovers, dubbed audio, and visual storyboards.",
       },
       { property: "og:title", content: "ScriptForge" },
       {
         property: "og:description",
         content:
-          "Convert rough Hinglish into world-class English scripts in seconds.",
+          "Convert rough Hinglish into cinematic English screenplays, dubbed audio, and visual storyboards.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Index,
@@ -28,13 +29,10 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   return (
-    <>
-      <div className="relative min-h-screen bg-spotlight">
-        <ErrorBoundary>
-          <ScriptForgeWorkspace />
-        </ErrorBoundary>
-      </div>
-      <Toaster theme="dark" position="top-center" />
-    </>
+    <div className="relative min-h-screen bg-spotlight">
+      <ErrorBoundary>
+        <ScriptForgeWorkspace />
+      </ErrorBoundary>
+    </div>
   );
 }

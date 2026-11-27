@@ -14,13 +14,880 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      assets: {
+        Row: {
+          bucket: string
+          created_at: string
+          id: string
+          metadata: Json
+          mime_type: string
+          object_path: string
+          owner_id: string
+          project_id: string
+          sha256: string | null
+          size_bytes: number
+          status: string
+          type: string
+          updated_at: string
+        }
+        Insert: {
+          bucket: string
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mime_type: string
+          object_path: string
+          owner_id?: string
+          project_id: string
+          sha256?: string | null
+          size_bytes?: number
+          status?: string
+          type: string
+          updated_at?: string
+        }
+        Update: {
+          bucket?: string
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mime_type?: string
+          object_path?: string
+          owner_id?: string
+          project_id?: string
+          sha256?: string | null
+          size_bytes?: number
+          status?: string
+          type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assets_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audio_clips: {
+        Row: {
+          created_at: string
+          edits: Json
+          element_key: string
+          id: string
+          label: string
+          owner_id: string
+          raw_duration_ms: number
+          start_ms: number
+          take_id: string | null
+          track_id: string
+          updated_at: string
+          version: number
+          voiceover_asset_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          edits?: Json
+          element_key?: string
+          id?: string
+          label?: string
+          owner_id?: string
+          raw_duration_ms: number
+          start_ms?: number
+          take_id?: string | null
+          track_id: string
+          updated_at?: string
+          version?: number
+          voiceover_asset_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          edits?: Json
+          element_key?: string
+          id?: string
+          label?: string
+          owner_id?: string
+          raw_duration_ms?: number
+          start_ms?: number
+          take_id?: string | null
+          track_id?: string
+          updated_at?: string
+          version?: number
+          voiceover_asset_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audio_clips_take_id_fkey"
+            columns: ["take_id"]
+            isOneToOne: false
+            referencedRelation: "recording_takes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "audio_clips_track_id_fkey"
+            columns: ["track_id"]
+            isOneToOne: false
+            referencedRelation: "audio_tracks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "audio_clips_voiceover_asset_id_fkey"
+            columns: ["voiceover_asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audio_tracks: {
+        Row: {
+          character_name: string | null
+          created_at: string
+          gain_db: number
+          id: string
+          kind: string
+          mute: boolean
+          name: string
+          order_index: number
+          owner_id: string
+          pan: number
+          session_id: string
+          solo: boolean
+          updated_at: string
+        }
+        Insert: {
+          character_name?: string | null
+          created_at?: string
+          gain_db?: number
+          id?: string
+          kind: string
+          mute?: boolean
+          name: string
+          order_index?: number
+          owner_id?: string
+          pan?: number
+          session_id: string
+          solo?: boolean
+          updated_at?: string
+        }
+        Update: {
+          character_name?: string | null
+          created_at?: string
+          gain_db?: number
+          id?: string
+          kind?: string
+          mute?: boolean
+          name?: string
+          order_index?: number
+          owner_id?: string
+          pan?: number
+          session_id?: string
+          solo?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audio_tracks_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "dubbing_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audit_events: {
+        Row: {
+          action: string
+          actor: string
+          client_id: string | null
+          created_at: string
+          details: Json
+          id: string
+          owner_id: string
+          project_id: string | null
+        }
+        Insert: {
+          action: string
+          actor: string
+          client_id?: string | null
+          created_at?: string
+          details?: Json
+          id?: string
+          owner_id: string
+          project_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor?: string
+          client_id?: string | null
+          created_at?: string
+          details?: Json
+          id?: string
+          owner_id?: string
+          project_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_events_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dialogue_lines: {
+        Row: {
+          character_name: string
+          created_at: string
+          element_key: string
+          id: string
+          order_index: number
+          owner_id: string
+          parenthetical: string | null
+          scene_id: string
+          text: string
+          updated_at: string
+        }
+        Insert: {
+          character_name?: string
+          created_at?: string
+          element_key: string
+          id?: string
+          order_index?: number
+          owner_id?: string
+          parenthetical?: string | null
+          scene_id: string
+          text?: string
+          updated_at?: string
+        }
+        Update: {
+          character_name?: string
+          created_at?: string
+          element_key?: string
+          id?: string
+          order_index?: number
+          owner_id?: string
+          parenthetical?: string | null
+          scene_id?: string
+          text?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dialogue_lines_scene_id_fkey"
+            columns: ["scene_id"]
+            isOneToOne: false
+            referencedRelation: "scenes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dubbing_sessions: {
+        Row: {
+          created_at: string
+          frame_rate: number
+          id: string
+          markers: Json
+          master_gain_db: number
+          owner_id: string
+          project_id: string
+          sample_rate: number
+          script_version_id: string | null
+          snap_mode: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          frame_rate?: number
+          id?: string
+          markers?: Json
+          master_gain_db?: number
+          owner_id?: string
+          project_id: string
+          sample_rate?: number
+          script_version_id?: string | null
+          snap_mode?: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          created_at?: string
+          frame_rate?: number
+          id?: string
+          markers?: Json
+          master_gain_db?: number
+          owner_id?: string
+          project_id?: string
+          sample_rate?: number
+          script_version_id?: string | null
+          snap_mode?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dubbing_sessions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dubbing_sessions_script_version_id_fkey"
+            columns: ["script_version_id"]
+            isOneToOne: false
+            referencedRelation: "script_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      export_jobs: {
+        Row: {
+          created_at: string
+          error_message: string | null
+          format: string
+          id: string
+          idempotency_key: string | null
+          output_asset_id: string | null
+          owner_id: string
+          project_id: string
+          scope: string
+          settings: Json
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          error_message?: string | null
+          format?: string
+          id?: string
+          idempotency_key?: string | null
+          output_asset_id?: string | null
+          owner_id?: string
+          project_id: string
+          scope: string
+          settings?: Json
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          error_message?: string | null
+          format?: string
+          id?: string
+          idempotency_key?: string | null
+          output_asset_id?: string | null
+          owner_id?: string
+          project_id?: string
+          scope?: string
+          settings?: Json
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "export_jobs_output_asset_id_fkey"
+            columns: ["output_asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "export_jobs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mcp_grants: {
+        Row: {
+          client_name: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          oauth_client_id: string
+          owner_id: string
+          project_id: string
+          revoked_at: string | null
+          scopes: string[]
+          updated_at: string
+        }
+        Insert: {
+          client_name?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          oauth_client_id: string
+          owner_id?: string
+          project_id: string
+          revoked_at?: string | null
+          scopes?: string[]
+          updated_at?: string
+        }
+        Update: {
+          client_name?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          oauth_client_id?: string
+          owner_id?: string
+          project_id?: string
+          revoked_at?: string | null
+          scopes?: string[]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_grants_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mcp_rate_limits: {
+        Row: {
+          bucket_key: string
+          client_id: string
+          owner_id: string
+          request_count: number
+          window_start: string
+        }
+        Insert: {
+          bucket_key: string
+          client_id: string
+          owner_id: string
+          request_count?: number
+          window_start: string
+        }
+        Update: {
+          bucket_key?: string
+          client_id?: string
+          owner_id?: string
+          request_count?: number
+          window_start?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          avatar_url: string | null
+          created_at: string
+          display_name: string
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string
+          id: string
+          updated_at?: string
+        }
+        Update: {
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string
+          id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      projects: {
+        Row: {
+          created_at: string
+          id: string
+          language: string
+          mode: string
+          owner_id: string
+          title: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          language?: string
+          mode?: string
+          owner_id?: string
+          title?: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          language?: string
+          mode?: string
+          owner_id?: string
+          title?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
+      recording_takes: {
+        Row: {
+          channels: number
+          character_name: string
+          codec: string
+          created_at: string
+          dialogue_line_id: string | null
+          duration_ms: number
+          element_key: string
+          id: string
+          notes: string
+          owner_id: string
+          performer_label: string
+          raw_asset_id: string | null
+          sample_rate: number
+          session_id: string
+          status: string
+          take_no: number
+          updated_at: string
+        }
+        Insert: {
+          channels?: number
+          character_name?: string
+          codec?: string
+          created_at?: string
+          dialogue_line_id?: string | null
+          duration_ms: number
+          element_key: string
+          id?: string
+          notes?: string
+          owner_id?: string
+          performer_label?: string
+          raw_asset_id?: string | null
+          sample_rate?: number
+          session_id: string
+          status?: string
+          take_no: number
+          updated_at?: string
+        }
+        Update: {
+          channels?: number
+          character_name?: string
+          codec?: string
+          created_at?: string
+          dialogue_line_id?: string | null
+          duration_ms?: number
+          element_key?: string
+          id?: string
+          notes?: string
+          owner_id?: string
+          performer_label?: string
+          raw_asset_id?: string | null
+          sample_rate?: number
+          session_id?: string
+          status?: string
+          take_no?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recording_takes_dialogue_line_id_fkey"
+            columns: ["dialogue_line_id"]
+            isOneToOne: false
+            referencedRelation: "dialogue_lines"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recording_takes_raw_asset_id_fkey"
+            columns: ["raw_asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recording_takes_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "dubbing_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      scenes: {
+        Row: {
+          action: string
+          created_at: string
+          heading: string
+          id: string
+          int_ext: string
+          location: string
+          number: number
+          owner_id: string
+          scene_key: string
+          script_version_id: string
+          time_of_day: string
+          updated_at: string
+        }
+        Insert: {
+          action?: string
+          created_at?: string
+          heading?: string
+          id?: string
+          int_ext?: string
+          location?: string
+          number: number
+          owner_id?: string
+          scene_key: string
+          script_version_id: string
+          time_of_day?: string
+          updated_at?: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          heading?: string
+          id?: string
+          int_ext?: string
+          location?: string
+          number?: number
+          owner_id?: string
+          scene_key?: string
+          script_version_id?: string
+          time_of_day?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scenes_script_version_id_fkey"
+            columns: ["script_version_id"]
+            isOneToOne: false
+            referencedRelation: "script_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      script_versions: {
+        Row: {
+          checksum: string
+          content: string
+          created_at: string
+          id: string
+          kind: string
+          owner_id: string
+          project_id: string
+          updated_at: string
+          version_no: number
+        }
+        Insert: {
+          checksum?: string
+          content?: string
+          created_at?: string
+          id?: string
+          kind: string
+          owner_id?: string
+          project_id: string
+          updated_at?: string
+          version_no?: number
+        }
+        Update: {
+          checksum?: string
+          content?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          owner_id?: string
+          project_id?: string
+          updated_at?: string
+          version_no?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "script_versions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      storyboard_frames: {
+        Row: {
+          analysis: Json
+          created_at: string
+          current_asset_id: string | null
+          edited_prompt: string | null
+          heading: string
+          id: string
+          order_index: number
+          original_prompt: string
+          owner_id: string
+          scene_id: string | null
+          status: string
+          storyboard_id: string
+          updated_at: string
+        }
+        Insert: {
+          analysis?: Json
+          created_at?: string
+          current_asset_id?: string | null
+          edited_prompt?: string | null
+          heading?: string
+          id?: string
+          order_index?: number
+          original_prompt?: string
+          owner_id?: string
+          scene_id?: string | null
+          status?: string
+          storyboard_id: string
+          updated_at?: string
+        }
+        Update: {
+          analysis?: Json
+          created_at?: string
+          current_asset_id?: string | null
+          edited_prompt?: string | null
+          heading?: string
+          id?: string
+          order_index?: number
+          original_prompt?: string
+          owner_id?: string
+          scene_id?: string | null
+          status?: string
+          storyboard_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storyboard_frames_current_asset_id_fkey"
+            columns: ["current_asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "storyboard_frames_scene_id_fkey"
+            columns: ["scene_id"]
+            isOneToOne: false
+            referencedRelation: "scenes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "storyboard_frames_storyboard_id_fkey"
+            columns: ["storyboard_id"]
+            isOneToOne: false
+            referencedRelation: "storyboards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      storyboard_settings_history: {
+        Row: {
+          changed_by: string
+          created_at: string
+          id: string
+          owner_id: string
+          settings: Json
+          source: string
+          storyboard_id: string
+          version: number
+        }
+        Insert: {
+          changed_by?: string
+          created_at?: string
+          id?: string
+          owner_id?: string
+          settings: Json
+          source: string
+          storyboard_id: string
+          version: number
+        }
+        Update: {
+          changed_by?: string
+          created_at?: string
+          id?: string
+          owner_id?: string
+          settings?: Json
+          source?: string
+          storyboard_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storyboard_settings_history_storyboard_id_fkey"
+            columns: ["storyboard_id"]
+            isOneToOne: false
+            referencedRelation: "storyboards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      storyboards: {
+        Row: {
+          created_at: string
+          id: string
+          owner_id: string
+          project_id: string
+          settings: Json
+          settings_version: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          owner_id?: string
+          project_id: string
+          settings?: Json
+          settings_version?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          owner_id?: string
+          project_id?: string
+          settings?: Json
+          settings_version?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storyboards_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      consume_mcp_rate_limit: {
+        Args: {
+          _bucket_key: string
+          _client_id: string
+          _max_requests: number
+          _window_seconds: number
+        }
+        Returns: {
+          allowed: boolean
+          current_count: number
+          reset_at: string
+        }[]
+      }
+      log_audit_event: {
+        Args: {
+          _action: string
+          _actor: string
+          _client_id: string
+          _details?: Json
+          _project_id?: string
+        }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never

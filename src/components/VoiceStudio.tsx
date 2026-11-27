@@ -292,6 +292,14 @@ export function VoiceStudio({
           <span className="rounded-full border border-border/50 px-2.5 py-1">
             {activeScript.length.toLocaleString()} chars
           </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px]"
+            onClick={() => document.getElementById("dubbing-studio")?.scrollIntoView({ behavior: "smooth" })}
+          >
+            Record in Dubbing Studio
+          </Button>
         </div>
       </header>
 

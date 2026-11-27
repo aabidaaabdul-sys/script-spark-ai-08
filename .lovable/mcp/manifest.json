@@ -3,12 +3,16 @@
   "sdk_version": "3.6.0",
   "path": "/mcp",
   "auth": {
-    "type": "none"
+    "type": "oauth",
+    "issuer": "https://qtynrzsmfauvxxnqfmgg.supabase.co/auth/v1",
+    "accepted_audiences": [
+      "authenticated"
+    ]
   },
   "mcp": {
     "server": {
       "name": "scriptcraft-ai",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "title": "ScriptCraft AI"
     },
     "tools": [
@@ -97,6 +101,404 @@
               "description": "Location name and details."
             }
           },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_accessible_projects",
+        "title": "List Accessible Projects",
+        "description": "List cloud projects explicitly granted to this assistant client (scope: project:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Pagination offset cursor from a previous call."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Maximum projects to return (default 20, max 50)."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_project_overview",
+        "title": "Get Project Overview",
+        "description": "Read metadata and summary counts for one authorized project (scope: project:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_script_versions",
+        "title": "List Script Versions",
+        "description": "List saved script versions for an authorized project (scope: script:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "original",
+                "structured",
+                "meaning"
+              ],
+              "description": "Filter by script version kind."
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Pagination offset cursor."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Page size (default 20, max 50)."
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_script_version",
+        "title": "Get Script Version",
+        "description": "Read bounded screenplay text for an authorized script version (scope: script:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Script version UUID."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000000,
+              "description": "Character start offset (default 0)."
+            },
+            "maxChars": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 50000,
+              "description": "Maximum characters to return (default 20000, max 50000)."
+            }
+          },
+          "required": [
+            "versionId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_scenes",
+        "title": "List Scenes",
+        "description": "List parsed scenes for an authorized script version (scope: script:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Script version UUID."
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Pagination offset cursor."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Page size (default 25, max 50)."
+            }
+          },
+          "required": [
+            "versionId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_scene_details",
+        "title": "Get Scene Details",
+        "description": "Read action and dialogue lines for one authorized scene (scope: script:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "sceneId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Scene UUID."
+            }
+          },
+          "required": [
+            "sceneId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_storyboard_frames",
+        "title": "List Storyboard Frames",
+        "description": "List storyboard frames for an authorized project with short-lived signed URLs for private images (scope: storyboard:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Pagination offset cursor."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Page size (default 20, max 50)."
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_storyboard_settings",
+        "title": "Get Storyboard Settings",
+        "description": "Read current storyboard visual settings and concurrency version for an authorized project (scope: storyboard:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "propose_storyboard_changes",
+        "title": "Propose Storyboard Changes",
+        "description": "Preview a non-mutating diff of proposed storyboard setting changes before applying them (scope: storyboard:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            },
+            "patch": {
+              "type": "object",
+              "properties": {
+                "style": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "customStyle": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "aspect": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "quality": {
+                  "type": "string",
+                  "maxLength": 24
+                }
+              },
+              "additionalProperties": false,
+              "description": "Proposed settings fields to compare against current values."
+            }
+          },
+          "required": [
+            "projectId",
+            "patch"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "update_storyboard_settings",
+        "title": "Update Storyboard Settings",
+        "description": "Apply validated allow-listed storyboard setting updates with optimistic concurrency check and audit trail (scope: storyboard:write).",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            },
+            "expectedVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Current settings_version from get_storyboard_settings."
+            },
+            "patch": {
+              "type": "object",
+              "properties": {
+                "style": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "customStyle": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "aspect": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "quality": {
+                  "type": "string",
+                  "maxLength": 24
+                }
+              },
+              "additionalProperties": false,
+              "description": "Allow-listed storyboard settings fields to update."
+            }
+          },
+          "required": [
+            "projectId",
+            "expectedVersion",
+            "patch"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "inspect_scene",
+        "title": "Inspect Saved Scene Frame",
+        "description": "Run read-only visual quality inspection against an authorized saved storyboard frame (scope: scene:inspect; rate-limited 20/day/project).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "frameId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Storyboard frame UUID."
+            }
+          },
+          "required": [
+            "frameId"
+          ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
         },

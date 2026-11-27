@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -20,11 +21,17 @@ import {
   Type,
   Bot,
   Undo2,
+  Cloud,
+  LogIn,
+  User as UserIcon,
 } from "lucide-react";
 import { ExportPanel } from "@/components/ExportPanel";
 import { CoWriterChat } from "@/components/CoWriterChat";
 import { VoiceStudio } from "@/components/VoiceStudio";
+import { DubbingStudio } from "@/components/dubbing/DubbingStudio";
 import { VisualStoryboard } from "@/components/VisualStoryboard";
+import { useAuth } from "@/hooks/useAuth";
+import { saveDraftToCloudProject } from "@/lib/cloud-sync";
 
 const STORAGE_KEY = "scriptforge.input.v2";
 const MODE_KEY = "scriptforge.mode.v2";
@@ -434,6 +441,38 @@ export function ScriptForgeWorkspace() {
   }, [handleConvert]);
 
   const isBusy = stage.kind === "thinking" || stage.kind === "streaming";
+  const { user, profile } = useAuth();
+  const [cloudProject, setCloudProject] = useState<{ id: string; version: number } | null>(null);
+  const [savingCloud, setSavingCloud] = useState(false);
+
+  const handleSaveToCloud = useCallback(async () => {
+    if (!user) return;
+    if (!input.trim() && !output.trim()) {
+      toast.error("Write or generate a script before saving to the cloud.");
+      return;
+    }
+    setSavingCloud(true);
+    try {
+      const title = (output.trim() || input.trim()).split("\n")[0]?.slice(0, 60) || "Untitled Script";
+      const saved = await saveDraftToCloudProject({
+        userId: user.id,
+        ...(cloudProject ? { projectId: cloudProject.id, expectedVersion: cloudProject.version } : {}),
+        title,
+        language: detectedLang,
+        mode,
+        originalScript: input,
+        englishScript: output,
+        meaningScript: hinglish,
+      });
+      setCloudProject({ id: saved.projectId, version: saved.version });
+      toast.success(`Saved to Cloud (v${saved.version})`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Cloud save failed.");
+    } finally {
+      setSavingCloud(false);
+    }
+  }, [cloudProject, detectedLang, hinglish, input, mode, output, user]);
+
   const progressPct =
     stage.kind === "streaming"
       ? Math.min(
@@ -463,7 +502,7 @@ export function ScriptForgeWorkspace() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Button
             onClick={() => setChatOpen(true)}
             size="sm"
@@ -478,6 +517,35 @@ export function ScriptForgeWorkspace() {
               </span>
             )}
           </Button>
+          {user ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={savingCloud}
+                onClick={handleSaveToCloud}
+                className="gap-1.5 text-xs"
+              >
+                {savingCloud ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5 text-primary" />}
+                {cloudProject ? `Save Cloud (v${cloudProject.version})` : "Save to Cloud"}
+              </Button>
+              <Link
+                to="/projects"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/60 bg-card/80 px-2.5 text-xs font-medium text-foreground hover:border-primary/60"
+              >
+                <UserIcon className="h-3.5 w-3.5 text-primary" />
+                <span className="max-w-[110px] truncate">{profile?.display_name || user.email?.split("@")[0] || "Account"}</span>
+              </Link>
+            </>
+          ) : (
+            <Link
+              to="/auth"
+              search={{ next: "/projects" }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/60 bg-card/80 px-2.5 text-xs font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground"
+            >
+              <LogIn className="h-3.5 w-3.5" /> Sign In (Optional)
+            </Link>
+          )}
           <div className="hidden items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:flex">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary shadow-glow" />
             Streaming · Meaning-locked
@@ -819,6 +887,9 @@ Example:
         meaningLang={detectedLang}
       />
 
+      {/* Dubbing Studio */}
+      <DubbingStudio englishScript={output} originalScript={input} />
+
       {/* Storyboard Studio */}
       <VisualStoryboard
         originalScript={input}
@@ -834,7 +905,7 @@ Example:
           <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
           <span>Tone-aware</span>
           <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
-          <span>Zero login</span>
+          <span>Optional cloud sync</span>
         </span>
       </footer>
 
