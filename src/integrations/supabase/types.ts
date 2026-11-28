@@ -549,6 +549,7 @@ export type Database = {
           created_at: string
           id: string
           language: string
+          last_save_key: string | null
           mode: string
           owner_id: string
           title: string
@@ -560,6 +561,7 @@ export type Database = {
           created_at?: string
           id?: string
           language?: string
+          last_save_key?: string | null
           mode?: string
           owner_id?: string
           title?: string
@@ -571,6 +573,7 @@ export type Database = {
           created_at?: string
           id?: string
           language?: string
+          last_save_key?: string | null
           mode?: string
           owner_id?: string
           title?: string
@@ -950,6 +953,19 @@ export type Database = {
           _project_id?: string
         }
         Returns: string
+      }
+      save_workspace_atomic: {
+        Args: {
+          p_creation_key: string
+          p_expected_version: number
+          p_language: string
+          p_mode: string
+          p_project_id: string
+          p_save_key: string
+          p_scripts: Json
+          p_title: string
+        }
+        Returns: Json
       }
       storage_path_owned_by_user: {
         Args: { _object_name: string }

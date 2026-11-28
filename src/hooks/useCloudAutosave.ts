@@ -53,6 +53,8 @@ export function useCloudAutosave(opts: {
   const inFlightRef = useRef(false);
   const linkedRef = useRef<LinkedProject | null>(null);
   linkedRef.current = linked;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
 
   const currentFingerprint = fingerprintDraft({
     title,
@@ -80,6 +82,10 @@ export function useCloudAutosave(opts: {
 
   // Restore linked cloud project on refresh for the signed-in owner only (zero network when signed out)
   useEffect(() => {
+    setLinked(null);
+    setImportDismissed(false);
+    lastSavedFingerprintRef.current = "";
+    idempotencyKeyRef.current = createIdempotencyKey("proj");
     if (!userId) {
       setLinked(null);
       setSyncState({ status: "local" });
@@ -111,6 +117,8 @@ export function useCloudAutosave(opts: {
               version: snap.version,
               savedAt: Date.now(),
             });
+          }).catch(() => {
+            if (!cancelled) setSyncState({ status: "error", message: "Could not restore the cloud link. Your browser draft is safe; retry or import a new copy." });
           });
         }
       }
@@ -148,15 +156,17 @@ export function useCloudAutosave(opts: {
       if (inFlightRef.current) return null;
       inFlightRef.current = true;
 
-      const target = saveOpts?.forceNew ? null : linkedRef.current;
+      const target = saveOpts?.forceNew || linkedRef.current?.ownerId !== userId ? null : linkedRef.current;
+      const saveKey = createIdempotencyKey("save");
       if (saveOpts?.forceNew) {
         idempotencyKeyRef.current = createIdempotencyKey("proj");
       }
 
       try {
         const saved = await runWithBackoff(
-          () =>
-            saveDraftToCloudProject({
+          () => {
+            if (userIdRef.current !== userId) throw new Error("Sign-in changed. Cloud save stopped.");
+            return saveDraftToCloudProject({
               userId,
               ...(target
                 ? { projectId: target.id, expectedVersion: target.version }
@@ -168,7 +178,9 @@ export function useCloudAutosave(opts: {
               englishScript,
               meaningScript,
               saveKind: saveOpts?.saveKind ?? "autosave",
-            }),
+              saveKey,
+            });
+          },
           {
             maxAttempts: 3,
             onAttempt: (attempt) =>
@@ -180,6 +192,7 @@ export function useCloudAutosave(opts: {
           },
         );
 
+        if (userIdRef.current !== userId) return null;
         lastSavedFingerprintRef.current = currentFingerprint;
         persistLink({ id: saved.projectId, version: saved.version, ownerId: userId });
         setSyncState({
@@ -190,6 +203,7 @@ export function useCloudAutosave(opts: {
         });
         return saved;
       } catch (err) {
+        if (userIdRef.current !== userId) return null;
         if (err instanceof CloudVersionConflictError) {
           setSyncState({
             status: "conflict",
@@ -231,7 +245,7 @@ export function useCloudAutosave(opts: {
   useEffect(() => {
     const guard = shouldAllowAutosave({
       isSignedIn: Boolean(userId),
-      hasCloudLink: Boolean(linked),
+      hasCloudLink: Boolean(linked && linked.ownerId === userId),
       hasContent,
       isGenerating,
       isTranslating,
@@ -248,7 +262,7 @@ export function useCloudAutosave(opts: {
       }
       return;
     }
-    if (syncState.status === "conflict") return;
+    if (syncState.status === "conflict" || syncState.status === "error") return;
     if (currentFingerprint === lastSavedFingerprintRef.current) return;
 
     const timer = window.setTimeout(() => {

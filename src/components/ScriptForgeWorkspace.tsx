@@ -35,6 +35,7 @@ import { DubbingStudio } from "@/components/dubbing/DubbingStudio";
 import { VisualStoryboard } from "@/components/VisualStoryboard";
 import { useAuth } from "@/hooks/useAuth";
 import { useCloudAutosave } from "@/hooks/useCloudAutosave";
+import { readWorkspaceDraft, writeWorkspaceDraft } from "@/lib/workspace-draft";
 
 const STORAGE_KEY = "scriptforge.input.v2";
 const MODE_KEY = "scriptforge.mode.v2";
@@ -129,21 +130,31 @@ export function ScriptForgeWorkspace() {
   const [elapsed, setElapsed] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   // Restore draft + mode
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) setInput(stored);
-    const m = localStorage.getItem(MODE_KEY) as Mode | null;
-    if (m && MODES.some((x) => x.id === m)) setMode(m);
+    try {
+      const draft = readWorkspaceDraft(localStorage);
+      setInput(draft.originalScript);
+      setOutput(draft.englishScript);
+      setHinglish(draft.meaningScript);
+      const validMode = MODES.find((x) => x.id === draft.mode)?.id;
+      if (validMode) setMode(validMode);
+    } catch { toast.error("Browser storage is unavailable. Keep a downloaded copy of your script."); }
+    setDraftLoaded(true);
   }, []);
   useEffect(() => {
-    const t = setTimeout(() => localStorage.setItem(STORAGE_KEY, input), 400);
+    if (!draftLoaded) return;
+    const t = setTimeout(() => {
+      try {
+        writeWorkspaceDraft(localStorage, { originalScript: input, englishScript: output, meaningScript: hinglish, mode }, stage.kind === "thinking" || stage.kind === "streaming" || hinglishBusy);
+        localStorage.setItem(STORAGE_KEY, input);
+        localStorage.setItem(MODE_KEY, mode);
+      } catch { toast.error("Could not save in this browser. Download a copy before closing this page."); }
+    }, 400);
     return () => clearTimeout(t);
-  }, [input]);
-  useEffect(() => {
-    localStorage.setItem(MODE_KEY, mode);
-  }, [mode]);
+  }, [draftLoaded, input, output, hinglish, mode, stage.kind, hinglishBusy]);
 
   // Elapsed timer
   useEffect(() => {

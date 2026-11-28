@@ -29,6 +29,13 @@
       "when": 1795780038063,
       "tag": "0003_revoke_anon_private_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795846489668,
+      "tag": "0004_phase1_atomic_workspace_save",
+      "breakpoints": true
     }
   ]
 }

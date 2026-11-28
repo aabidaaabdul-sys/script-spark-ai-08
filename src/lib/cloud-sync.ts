@@ -5,9 +5,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import { hash, parseScenes } from "./screenplay";
 import { getProject as getLocalStoryboard, getAsset as getLocalStoryboardAsset } from "./storyboard-store";
-import { CloudVersionConflictError } from "./cloud-sync-engine";
+import { CloudVersionConflictError, createIdempotencyKey } from "./cloud-sync-engine";
+import { readWorkspaceDraft } from "./workspace-draft";
 import { dataUrlToBlob } from "./storyboard-cloud-adapter";
-import type { Json } from "@/integrations/supabase/types";
+import type { Database, Json } from "@/integrations/supabase/types";
 
 export type CloudProjectRow = {
   id: string;
@@ -101,187 +102,46 @@ export async function saveDraftToCloudProject(opts: {
   englishScript: string;
   meaningScript: string;
   saveKind?: "autosave" | "manual" | "revision";
+  saveKey?: string;
 }): Promise<{ projectId: string; version: number }> {
-  let projectId = opts.projectId;
-  let nextVersion = 1;
-  const cleanTitle = opts.title.trim().slice(0, 120) || "Untitled Project";
-
-  if (!projectId) {
-    if (opts.clientIdempotencyKey) {
-      const { data: existing } = await supabase
-        .from("projects")
-        .select("id, version")
-        .eq("owner_id", opts.userId)
-        .eq("client_idempotency_key", opts.clientIdempotencyKey)
-        .maybeSingle();
-      if (existing) {
-        projectId = existing.id;
-        nextVersion = existing.version;
-      }
-    }
-
-    if (!projectId) {
-      const { data, error } = await supabase
-        .from("projects")
-        .insert({
-          owner_id: opts.userId,
-          title: cleanTitle,
-          language: opts.language,
-          mode: opts.mode,
-          version: 1,
-          ...(opts.clientIdempotencyKey ? { client_idempotency_key: opts.clientIdempotencyKey } : {}),
-        })
-        .select("id, version")
-        .single();
-
-      if (error) {
-        if (error.code === "23505" && opts.clientIdempotencyKey) {
-          const { data: raced } = await supabase
-            .from("projects")
-            .select("id, version")
-            .eq("owner_id", opts.userId)
-            .eq("client_idempotency_key", opts.clientIdempotencyKey)
-            .maybeSingle();
-          if (raced) {
-            projectId = raced.id;
-            nextVersion = raced.version;
-          } else {
-            throw new Error(error.message);
-          }
-        } else {
-          throw new Error(error.message || "Could not create cloud project.");
-        }
-      } else if (data) {
-        projectId = data.id;
-        nextVersion = data.version;
-        await supabase.from("storyboards").insert({
-          owner_id: opts.userId,
-          project_id: projectId,
-          settings: { style: "cinematic", customStyle: "", aspect: "16:9", quality: "cinematic" },
-          settings_version: 1,
-        });
-      }
-    }
-  } else {
-    const expected = opts.expectedVersion ?? 1;
-    const { data, error } = await supabase
-      .from("projects")
-      .update({
-        title: cleanTitle,
-        language: opts.language,
-        mode: opts.mode,
-        version: expected + 1,
-      })
-      .eq("id", projectId)
-      .eq("version", expected)
-      .select("id, version")
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) {
-      const { data: latestRow } = await supabase
-        .from("projects")
-        .select("version")
-        .eq("id", projectId)
-        .maybeSingle();
-      throw new CloudVersionConflictError(projectId, expected, latestRow?.version ?? null);
-    }
-    nextVersion = data.version;
-  }
-
-  if (!projectId) throw new Error("Could not resolve cloud project ID.");
-
-  await supabase.from("project_settings").upsert(
-    {
-      project_id: projectId,
-      owner_id: opts.userId,
-      autosave_enabled: true,
-      default_mode: opts.mode,
-      default_language: opts.language,
-      version: nextVersion,
-    },
-    { onConflict: "project_id" },
-  );
-
-  const structuredKind: "structured" | "revision" =
-    opts.saveKind === "revision" ? "revision" : "structured";
-  const kinds: { kind: "original" | "structured" | "meaning" | "revision"; content: string }[] = [
+  const kinds = [
     { kind: "original", content: opts.originalScript },
-    { kind: structuredKind, content: opts.englishScript },
+    { kind: opts.saveKind === "revision" ? "revision" : "structured", content: opts.englishScript },
     { kind: "meaning", content: opts.meaningScript },
   ];
-
-  for (const item of kinds) {
-    if (!item.content.trim()) continue;
-    const checksum = hash(item.content);
-    const { data: latest } = await supabase
-      .from("script_versions")
-      .select("id, version_no, checksum")
-      .eq("project_id", projectId)
-      .eq("kind", item.kind)
-      .order("version_no", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (latest?.checksum === checksum) continue;
-    const versionNo = (latest?.version_no ?? 0) + 1;
-    const { data: ver, error: verErr } = await supabase
-      .from("script_versions")
-      .insert({
-        owner_id: opts.userId,
-        project_id: projectId,
-        version_no: versionNo,
-        kind: item.kind,
-        content: item.content,
-        checksum,
-        is_complete: true,
-        generation_status: "complete",
-        parent_version_id: latest?.id ?? null,
-      })
-      .select("id")
-      .single();
-    if (verErr || !ver) continue;
-
-    // Index parsed scenes + dialogue lines for structured (or original if structured missing)
-    if (
-      item.kind === "structured" ||
-      item.kind === "revision" ||
-      (item.kind === "original" && !opts.englishScript.trim())
-    ) {
-      const parsed = parseScenes(item.content);
-      for (const sc of parsed) {
-        const { data: sceneRow } = await supabase
-          .from("scenes")
-          .insert({
-            owner_id: opts.userId,
-            script_version_id: ver.id,
-            scene_key: sc.id,
-            number: sc.number,
-            heading: sc.heading.slice(0, 200),
-            int_ext: sc.intExt,
-            location: sc.location.slice(0, 200),
-            time_of_day: sc.timeOfDay.slice(0, 80),
-            action: sc.action.slice(0, 4000),
-          })
-          .select("id")
-          .single();
-        if (sceneRow && sc.dialogue.length) {
-          await supabase.from("dialogue_lines").insert(
-            sc.dialogue.map((d, idx) => ({
-              owner_id: opts.userId,
-              scene_id: sceneRow.id,
-              element_key: `dl-${sc.number}-${idx + 1}-${hash(`${sc.number}|${idx}|${d.character}|${d.text.slice(0, 80)}`)}`,
-              character_name: d.character || "NARRATOR",
-              parenthetical: d.parenthetical ?? null,
-              text: d.text.slice(0, 4000),
-              order_index: idx,
-            })),
-          );
-        }
-      }
-    }
+  const scripts = kinds.map((item) => ({
+    ...item,
+    checksum: hash(item.content),
+    scenes: (item.kind === "structured" || item.kind === "revision" || (item.kind === "original" && !opts.englishScript.trim()))
+      ? parseScenes(item.content).map((scene) => ({
+          ...scene,
+          dialogue: scene.dialogue.map((line, orderIndex) => ({
+            ...line, orderIndex,
+            elementKey: `dl-${scene.number}-${orderIndex + 1}-${hash(`${scene.number}|${orderIndex}|${line.character}|${line.text}`)}`,
+          })),
+        }))
+      : [],
+  }));
+  // PostgreSQL accepts null for function parameters; generated RPC Args omit their nullability.
+  const args = {
+    p_project_id: opts.projectId ?? null,
+    p_expected_version: opts.expectedVersion ?? null,
+    p_creation_key: opts.clientIdempotencyKey ?? createIdempotencyKey("proj"),
+    p_save_key: opts.saveKey ?? createIdempotencyKey("save"),
+    p_title: opts.title,
+    p_language: opts.language,
+    p_mode: opts.mode,
+    p_scripts: scripts as unknown as Json,
+  };
+  const { data, error } = await supabase.rpc("save_workspace_atomic", args as unknown as Database["public"]["Functions"]["save_workspace_atomic"]["Args"]);
+  if (error) throw new Error(error.message);
+  if (!data || typeof data !== "object" || Array.isArray(data) || typeof data["projectId"] !== "string" || typeof data["version"] !== "number") {
+    throw new Error("Cloud save did not return a confirmed version. Your browser copy is safe.");
   }
-
-  return { projectId, version: nextVersion };
+  if (data["conflict"] === true) {
+    throw new CloudVersionConflictError(data["projectId"], opts.expectedVersion ?? 1, data["version"]);
+  }
+  return { projectId: data["projectId"], version: data["version"] };
 }
 
 /** Load the latest complete snapshot of a cloud project for refresh recovery or conflict resolution. */
@@ -293,18 +153,17 @@ export async function loadCloudProjectSnapshot(projectId: string): Promise<Cloud
     .maybeSingle();
   if (error || !project) return null;
 
-  const { data: versions } = await supabase
-    .from("script_versions")
-    .select("kind, content, version_no, is_complete")
-    .eq("project_id", projectId)
-    .eq("is_complete", true)
-    .order("version_no", { ascending: false })
-    .limit(40);
-
-  const latestByKind = new Map<string, string>();
-  for (const v of versions ?? []) {
-    if (!latestByKind.has(v.kind)) latestByKind.set(v.kind, v.content);
-  }
+  const latest = async (kinds: string[]) => {
+    const { data, error: readError } = await supabase.from("script_versions")
+      .select("content").eq("project_id", projectId).in("kind", kinds)
+      .eq("is_complete", true).order("created_at", { ascending: false })
+      .order("version_no", { ascending: false }).limit(1).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    return data?.content ?? "";
+  };
+  const [originalScript, englishScript, meaningScript] = await Promise.all([
+    latest(["original"]), latest(["structured", "revision"]), latest(["meaning"]),
+  ]);
 
   return {
     projectId: project.id,
@@ -312,9 +171,7 @@ export async function loadCloudProjectSnapshot(projectId: string): Promise<Cloud
     language: project.language,
     mode: project.mode,
     version: project.version,
-    originalScript: latestByKind.get("original") ?? "",
-    englishScript: latestByKind.get("revision") ?? latestByKind.get("structured") ?? "",
-    meaningScript: latestByKind.get("meaning") ?? "",
+    originalScript, englishScript, meaningScript,
   };
 }
 
@@ -323,25 +180,18 @@ export async function importLocalWorkspaceToCloud(
   userId: string,
   clientIdempotencyKey?: string,
 ): Promise<{ projectId: string; version: number; importedFrames: number; uploadedImages: number }> {
-  const rawDraft =
-    typeof localStorage !== "undefined"
-      ? localStorage.getItem("scriptforge.input.v2") ?? localStorage.getItem("scriptforge.draft.v1") ?? ""
-      : "";
-  const mode =
-    typeof localStorage !== "undefined"
-      ? localStorage.getItem("scriptforge.mode.v2") ?? localStorage.getItem("scriptforge.mode.v1") ?? "standard"
-      : "standard";
-  const title = rawDraft.trim().split("\n")[0]?.slice(0, 60) || "Imported Browser Draft";
-
+  const draft = readWorkspaceDraft(localStorage);
+  if (!draft.originalScript.trim() && !draft.englishScript.trim()) {
+    throw new Error("No browser draft is available to import.");
+  }
+  const title = (draft.englishScript.trim() || draft.originalScript.trim()).split("\n")[0]?.slice(0, 60) || "Imported Browser Draft";
   const { projectId, version } = await saveDraftToCloudProject({
     userId,
-    ...(clientIdempotencyKey ? { clientIdempotencyKey } : {}),
-    title,
-    language: "hinglish",
-    mode,
-    originalScript: rawDraft || "INT. STUDIO - DAY\n\nImported project.",
-    englishScript: "",
-    meaningScript: "",
+    clientIdempotencyKey: clientIdempotencyKey ?? createIdempotencyKey("import"),
+    title, language: "hinglish", mode: draft.mode,
+    originalScript: draft.originalScript,
+    englishScript: draft.englishScript,
+    meaningScript: draft.meaningScript,
   });
 
   let importedFrames = 0;
