@@ -21,9 +21,11 @@ import {
   deleteAudioAsset,
   getAudioAsset,
   getDubbingSession,
+  getVoiceReferences,
   getStorageUsage,
   putAudioAsset,
   putDubbingSession,
+  unlinkVoiceReferences,
 } from "@/lib/dubbing-store";
 import { computeWaveformPeaks, type WavBitDepth } from "@/lib/audio/wav";
 import { suggestAlignment, type AlignmentSuggestion } from "@/lib/audio/dsp";
@@ -34,6 +36,7 @@ import { DialogueSidebar } from "./DialogueSidebar";
 import { TimelinePanel } from "./TimelinePanel";
 import { ClipInspector } from "./ClipInspector";
 import { MixerBar } from "./MixerBar";
+import { linkVoiceReferences, saveVoiceReference, VOICE_REFERENCE_SAVED } from "@/lib/voiceover-reference";
 
 export function DubbingStudio({
   englishScript,
@@ -80,7 +83,7 @@ export function DubbingStudio({
   const exportAbortRef = useRef<AbortController | null>(null);
   const recordTriggerRef = useRef<(() => void) | null>(null);
   const rafPlayRef = useRef<number | null>(null);
-  const loadedIdRef = useRef<string>("");
+  const [readySessionId, setReadySessionId] = useState<string | null>(null);
 
   const refreshStorage = useCallback(async () => {
     const usage = await getStorageUsage();
@@ -104,14 +107,15 @@ export function DubbingStudio({
   // Load persisted IndexedDB session when script changes
   useEffect(() => {
     const targetId = `dub-${scriptHash}`;
-    if (loadedIdRef.current === targetId) return;
-    loadedIdRef.current = targetId;
+    setReadySessionId(null);
     let cancelled = false;
     (async () => {
       try {
         const saved = await getDubbingSession(targetId);
         if (cancelled) return;
-        const next = saved ?? createEmptySession(scriptHash);
+        const references = await getVoiceReferences(targetId, hash(activeScript));
+        if (cancelled) return;
+        const next = linkVoiceReferences(saved ?? createEmptySession(scriptHash), references, lines);
         setSession(next);
         setUndoStack([]);
         setRedoStack([]);
@@ -124,32 +128,63 @@ export function DubbingStudio({
             void decodeBlobIntoCache(id, asset.blob).catch(() => {});
           }
         }
-        if (!cancelled) setPeaksByAsset(peakMap);
+        if (!cancelled) { setPeaksByAsset(peakMap); setReadySessionId(targetId); }
         await refreshStorage();
       } catch {
-        if (!cancelled) setSession(createEmptySession(scriptHash));
+        if (!cancelled) toast.error("Could not restore dubbing audio from browser storage. Refresh to retry.");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [decodeBlobIntoCache, refreshStorage, scriptHash]);
+  }, [activeScript, lines, decodeBlobIntoCache, refreshStorage, scriptHash]);
+
+  // Both studios use the same lossless take store and generated reference assets.
+  useEffect(() => {
+    if (readySessionId !== `dub-${scriptHash}`) return;
+    let cancelled = false;
+    const loadReferences = async () => {
+      try {
+        const assets = await getVoiceReferences(readySessionId, hash(activeScript));
+        for (const asset of assets) {
+          await decodeBlobIntoCache(asset.id, asset.blob);
+        }
+        if (cancelled) return;
+        setPeaksByAsset((prev) => {
+          const next = new Map(prev);
+          for (const asset of assets) next.set(asset.id, asset.peaks);
+          return next;
+        });
+        setSession((prev) => prev.id === readySessionId ? linkVoiceReferences(prev, assets, lines) : prev);
+      } catch {
+        if (!cancelled) toast.error("Could not load the line’s reference audio. Refresh to retry.");
+      }
+    };
+    const onSaved = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === readySessionId) void loadReferences();
+    };
+    window.addEventListener(VOICE_REFERENCE_SAVED, onSaved);
+    void loadReferences();
+    return () => { cancelled = true; window.removeEventListener(VOICE_REFERENCE_SAVED, onSaved); };
+  }, [activeScript, lines, readySessionId, scriptHash, decodeBlobIntoCache]);
 
   // Auto-select first dialogue line when script updates
   useEffect(() => {
     if (lines.length && (!activeLineId || !lines.some((l) => l.id === activeLineId))) {
-      setActiveLineId(lines[0]!.id);
+      const firstLine = lines[0];
+      if (firstLine) setActiveLineId(firstLine.id);
     }
   }, [activeLineId, lines]);
 
   // Persist session to IndexedDB with short debounce
   useEffect(() => {
+    if (readySessionId !== session.id || session.id !== `dub-${scriptHash}`) return;
     const t = window.setTimeout(() => {
       void putDubbingSession(session).catch(() => {});
       onSessionSaved?.(session);
     }, 300);
     return () => clearTimeout(t);
-  }, [onSessionSaved, session]);
+  }, [onSessionSaved, session, readySessionId, scriptHash]);
 
   const commitSession = useCallback((updater: (prev: DubbingSession) => DubbingSession, pushUndo = true) => {
     setSession((prev) => {
@@ -165,7 +200,8 @@ export function DubbingStudio({
   const handleUndo = useCallback(() => {
     setUndoStack((stack) => {
       if (!stack.length) return stack;
-      const previous = stack[stack.length - 1]!;
+      const previous = stack[stack.length - 1];
+      if (!previous) return stack;
       setRedoStack((r) => [...r.slice(-29), session]);
       setSession(previous);
       return stack.slice(0, -1);
@@ -175,7 +211,8 @@ export function DubbingStudio({
   const handleRedo = useCallback(() => {
     setRedoStack((stack) => {
       if (!stack.length) return stack;
-      const next = stack[stack.length - 1]!;
+      const next = stack[stack.length - 1];
+      if (!next) return stack;
       setUndoStack((u) => [...u.slice(-29), session]);
       setSession(next);
       return stack.slice(0, -1);
@@ -315,50 +352,7 @@ export function DubbingStudio({
         }
         const blob = await res.blob();
         if (!blob.size) throw new Error("Empty voiceover returned.");
-        const assetKey = `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const decoded = await decodeBlobIntoCache(assetKey, blob);
-        const durationMs = Math.round(((decoded.channels[0]?.length ?? 0) / decoded.sampleRate) * 1000);
-        const peaks = computeWaveformPeaks(decoded.channels[0] ?? new Float32Array(0), 220);
-        setPeaksByAsset((m) => new Map(m).set(assetKey, peaks));
-
-        await putAudioAsset({
-          id: assetKey,
-          sessionId: session.id,
-          kind: "generated",
-          mimeType: blob.type || "audio/mpeg",
-          size: blob.size,
-          sampleRate: decoded.sampleRate,
-          durationMs,
-          blob,
-          peaks,
-          createdAt: Date.now(),
-        });
-
-        commitSession((prev) => {
-          const existing = prev.clips.find((c) => c.dialogueLineId === line.id && c.kind === "generated");
-          const offsetMs = existing
-            ? existing.edits.offsetMs
-            : prev.clips
-                .filter((c) => c.kind === "generated")
-                .reduce((m, c) => Math.max(m, c.edits.offsetMs + effectiveClipDurationMs(c.rawDurationMs, c.edits) + 300), 0);
-          const clip: AudioClip = {
-            id: existing?.id ?? `clip-ref-${line.id}`,
-            trackId: "trk-generated",
-            dialogueLineId: line.id,
-            sceneId: line.sceneId,
-            kind: "generated",
-            assetKey,
-            label: `Ref · ${line.character}`,
-            rawDurationMs: durationMs,
-            edits: existing ? { ...existing.edits } : { ...DEFAULT_CLIP_EDITS, offsetMs },
-            version: (existing?.version ?? 0) + 1,
-          };
-          const clips = existing ? prev.clips.map((c) => (c.id === existing.id ? clip : c)) : [...prev.clips, clip];
-          const markers = prev.markers.some((m) => m.dialogueLineId === line.id)
-            ? prev.markers
-            : [...prev.markers, { id: `mk-${line.id}`, timeMs: clip.edits.offsetMs, label: `Sc${line.sceneNumber} ${line.character}`, dialogueLineId: line.id }];
-          return { ...prev, clips, markers };
-        });
+        await saveVoiceReference(activeScript, line, "TX3LPaxmHKxFdv7VOQHJ", blob);
         await refreshStorage();
         toast.success(`Reference voice ready for ${line.character}`);
       } catch (err) {
@@ -367,7 +361,7 @@ export function DubbingStudio({
         setGeneratingLineId(null);
       }
     },
-    [commitSession, decodeBlobIntoCache, refreshStorage, session.id],
+    [activeScript, refreshStorage],
   );
 
   // Play / Pause actual processed mix
@@ -684,8 +678,9 @@ export function DubbingStudio({
           onSelectLine={setActiveLineId}
           takes={session.takes}
           onSelectTake={(take) => {
+            setActiveLineId(take.dialogueLineId);
             const clip = session.clips.find((c) => c.takeId === take.id);
-            if (clip) setSelectedClipId(clip.id);
+            if (clip) { setSelectedClipId(clip.id); setPlayheadMs(clip.edits.offsetMs); }
           }}
           onUpdateTake={(takeId, patch) =>
             commitSession((prev) => ({
@@ -731,8 +726,12 @@ export function DubbingStudio({
           playheadMs={playheadMs}
           onUpdateEdits={(patch, commit) => selectedClip && updateClipEdits(selectedClip.id, patch, commit)}
           onSplitAtPlayhead={handleSplitAtPlayhead}
-          onDeleteClip={() => {
+          onDeleteClip={async () => {
             if (!selectedClip) return;
+            if (selectedClip.kind === "generated") {
+              try { await unlinkVoiceReferences(session.id, hash(activeScript), selectedClip.dialogueLineId); }
+              catch { toast.error("Could not remove the saved reference. Please retry."); return; }
+            }
             commitSession((prev) => ({ ...prev, clips: prev.clips.filter((c) => c.id !== selectedClip.id) }));
             setSelectedClipId(null);
           }}

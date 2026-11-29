@@ -15,6 +15,7 @@ export type StoredAudioAsset = {
   blob: Blob;
   peaks: number[];
   createdAt: number;
+  reference?: { scriptFingerprint: string; dialogueLineId: string; sceneId: string; character: string; voiceId: string };
 };
 
 function openDb(): Promise<IDBDatabase> {
@@ -35,8 +36,9 @@ async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectS
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(store, mode);
     const req = fn(t.objectStore(store));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    t.oncomplete = () => { db.close(); resolve(req.result); };
+    t.onabort = () => { db.close(); reject(t.error ?? new Error("Audio storage transaction failed.")); };
+    t.onerror = () => reject(t.error);
   });
 }
 
@@ -51,6 +53,22 @@ export const putAudioAsset = (asset: StoredAudioAsset) =>
 
 export const getAudioAsset = (id: string) =>
   tx<StoredAudioAsset | undefined>("audioAssets", "readonly", (s) => s.get(id) as IDBRequest<StoredAudioAsset | undefined>);
+
+export async function getVoiceReferences(sessionId: string, scriptFingerprint: string) {
+  const assets = await tx<StoredAudioAsset[]>("audioAssets", "readonly", (s) => s.getAll());
+  return assets.filter((asset) => asset.sessionId === sessionId && asset.reference?.scriptFingerprint === scriptFingerprint);
+}
+
+/** Removing a timeline reference must not resurrect it on refresh; keep its raw audio for undo. */
+export async function unlinkVoiceReferences(sessionId: string, scriptFingerprint: string, dialogueLineId: string) {
+  const assets = await getVoiceReferences(sessionId, scriptFingerprint);
+  for (const asset of assets) {
+    if (asset.reference?.dialogueLineId !== dialogueLineId) continue;
+    const unlinked = { ...asset };
+    delete unlinked.reference;
+    await putAudioAsset(unlinked);
+  }
+}
 
 export const deleteAudioAsset = (id: string) =>
   tx("audioAssets", "readwrite", (s) => s.delete(id));

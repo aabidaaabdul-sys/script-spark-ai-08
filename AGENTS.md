@@ -1,5 +1,7 @@
 # Architecture Decisions
 
+- **Shared dialogue reference audio:** Persist per-line Voice Studio audio with full script fingerprint and deterministic dialogue/scene IDs in the existing local audio asset store; Dubbing Studio loads these references without modifying raw takes or guessing segments from full-script narration.
+
 - **Optional accounts with browser-only fallback:** Keep `/` public and usable via localStorage/IndexedDB without login; gate cloud project/grant management under `src/routes/_authenticated/` so signed-out creators face zero barriers.
 - **Non-destructive Dubbing Studio audio pipeline:** Store raw microphone captures as lossless PCM WAV in IndexedDB (and private Storage when synced) and represent all trims, padding, WSOLA time-stretch, duration-preserving pitch shift, speed, gain, and fades as clip edit lists so raw takes are never mutated.
 - **Caller-scoped OAuth 2.1 MCP with explicit per-project grants:** Enforce OAuth 2.1 issuer + client claim checks on `/mcp`, construct per-request Supabase clients with the caller's bearer token so PostgreSQL RLS enforces ownership, and gate every private project tool on active rows in `public.mcp_grants` plus stateless DB rate limits and audit logging.

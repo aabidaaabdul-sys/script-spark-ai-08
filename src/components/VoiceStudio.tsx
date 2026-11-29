@@ -9,6 +9,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { extractDialogueLines } from "@/lib/dubbing-types";
+import { saveVoiceReference } from "@/lib/voiceover-reference";
 import {
   Mic2,
   Play,
@@ -155,12 +157,12 @@ export function VoiceStudio({
   meaningLang: string;
 }) {
   const [source, setSource] = useState<"english" | "meaning">("english");
+  const [lineId, setLineId] = useState("all");
   const [presetId, setPresetId] = useState<string>("deep-cinematic");
   const [speed, setSpeed] = useState(1.0);
   const [stability, setStability] = useState(0.45);
   const [style, setStyle] = useState(0.4);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -172,7 +174,10 @@ export function VoiceStudio({
     [presetId],
   );
 
-  const activeScript = source === "english" ? englishScript : meaningScript;
+  const activeScript = (source === "english" ? englishScript : meaningScript).trim();
+  const dialogueLines = useMemo(() => extractDialogueLines(activeScript), [activeScript]);
+  const selectedLine = dialogueLines.find((line) => line.id === lineId);
+  useEffect(() => { setLineId("all"); }, [activeScript]);
   const characters = useMemo(() => extractCharacters(activeScript), [activeScript]);
 
   // Clean up object URL.
@@ -191,12 +196,6 @@ export function VoiceStudio({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
-    setProgress(8);
-
-    // Fake progressive feedback while ElevenLabs synthesizes.
-    const tick = setInterval(() => {
-      setProgress((p) => Math.min(92, p + 3));
-    }, 600);
 
     try {
       const overridesPayload = Object.entries(overrides).map(([character, voiceId]) => ({
@@ -209,7 +208,7 @@ export function VoiceStudio({
         signal: ctrl.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          script: activeScript.slice(0, 12_000),
+          script: selectedLine ? `${selectedLine.character}\n${selectedLine.text}` : activeScript.slice(0, 12_000),
           narratorVoiceId: preset.voiceId,
           overrides: overridesPayload,
           speed,
@@ -230,23 +229,27 @@ export function VoiceStudio({
       if (audioUrl) URL.revokeObjectURL(audioUrl);
       const url = URL.createObjectURL(blob);
       setAudioUrl(url);
-      setProgress(100);
-      toast.success("Voiceover ready.");
+      if (selectedLine) {
+        try {
+          await saveVoiceReference(activeScript, selectedLine, overrides[selectedLine.character] ?? preset.voiceId, blob);
+        } catch (error) {
+          toast.error(`Voiceover is playable, but could not be linked to Dubbing Studio: ${error instanceof Error ? error.message : "Browser storage failed. Generate the line again to retry."}`);
+          return;
+        }
+      }
+      toast.success(selectedLine ? "Line voiceover saved to Dubbing Studio." : "Voiceover ready.");
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
       console.error(e);
       toast.error((e as Error).message || "Voice generation failed.");
     } finally {
-      clearInterval(tick);
       setBusy(false);
-      setTimeout(() => setProgress(0), 800);
     }
-  }, [activeScript, preset, speed, stability, style, overrides, audioUrl]);
+  }, [activeScript, preset, speed, stability, style, overrides, audioUrl, selectedLine]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
     setBusy(false);
-    setProgress(0);
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -316,7 +319,7 @@ export function VoiceStudio({
                 size="sm"
                 variant={source === "english" ? "default" : "outline"}
                 onClick={() => setSource("english")}
-                disabled={!englishScript.trim()}
+                disabled={busy || !englishScript.trim()}
               >
                 English Script
               </Button>
@@ -325,11 +328,22 @@ export function VoiceStudio({
                 size="sm"
                 variant={source === "meaning" ? "default" : "outline"}
                 onClick={() => setSource("meaning")}
-                disabled={!meaningScript.trim()}
+                disabled={busy || !meaningScript.trim()}
               >
                 {meaningLang ? `Meaning (${meaningLang})` : "Meaning Version"}
               </Button>
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">Voiceover dialogue</label>
+            <Select value={lineId} onValueChange={setLineId} disabled={busy}>
+              <SelectTrigger aria-label="Voiceover dialogue" className="h-10 min-w-0 [&>span]:truncate"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Entire script</SelectItem>
+                {dialogueLines.map((line, index) => <SelectItem key={line.id} value={line.id}>Sc {line.sceneNumber} · {line.character} · Line {index + 1}: {line.text.slice(0, 60)}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
 
           <div>
@@ -413,13 +427,7 @@ export function VoiceStudio({
             <div className="space-y-2 rounded-lg border border-border/50 bg-muted/30 p-3 text-xs">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Synthesizing cinematic audio… {progress}%
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full bg-gradient-primary transition-all"
-                  style={{ width: `${progress}%` }}
-                />
+                Synthesizing cinematic audio…
               </div>
             </div>
           )}
