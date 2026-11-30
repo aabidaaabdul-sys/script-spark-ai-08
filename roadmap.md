@@ -8,3 +8,13 @@
 - [ ] Phase 2: Existing Dubbing Studio artifacts retained; further implementation and verification deferred until owner approval
 - [ ] Phase 3: Existing OAuth/private MCP artifacts retained; further implementation and external verification deferred until owner approval; public stateless utilities preserved
 - [ ] Phase 4: Analytics, scheduled orphan cleanup job, full backups, and security re-scan (later)
+
+## Production audit — November 30, 2026
+- [ ] Inventory and prioritized security findings report
+- [ ] Google-only optional sign-in; preserve guest storage
+- [ ] Strict parent ownership, OAuth grant enforcement, private storage and RPC privileges
+- [ ] Shared atomic rate limiting: verified users, trusted guest IPs, fail-closed, concurrency and 429 tests
+- [ ] Bounded API validation, timeouts, safe errors/logging, browser security headers
+- [ ] Interrupted-output protection, atomic storyboard saves and honest upload state
+- [ ] Contact footer with exact owner-provided links and message
+- [ ] Dependency/history review, isolated privacy tests, application regression checks and final report
