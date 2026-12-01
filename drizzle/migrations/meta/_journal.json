@@ -36,6 +36,20 @@
       "when": 1795846489668,
       "tag": "0004_phase1_atomic_workspace_save",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796101564971,
+      "tag": "0005_production_ownership_and_oauth_boundaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796101607269,
+      "tag": "0006_shared_atomic_limits_and_storyboard_save",
+      "breakpoints": true
     }
   ]
 }

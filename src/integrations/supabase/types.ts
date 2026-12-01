@@ -664,6 +664,30 @@ export type Database = {
           },
         ]
       }
+      request_rate_limits: {
+        Row: {
+          bucket: string
+          expires_at: string
+          request_count: number
+          subject: string
+          window_start: string
+        }
+        Insert: {
+          bucket: string
+          expires_at: string
+          request_count: number
+          subject: string
+          window_start: string
+        }
+        Update: {
+          bucket?: string
+          expires_at?: string
+          request_count?: number
+          subject?: string
+          window_start?: string
+        }
+        Relationships: []
+      }
       scenes: {
         Row: {
           action: string
@@ -931,6 +955,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      agent_project_allowed: {
+        Args: { _project_id: string; _scopes: string[] }
+        Returns: boolean
+      }
       consume_mcp_rate_limit: {
         Args: {
           _bucket_key: string
@@ -944,6 +972,18 @@ export type Database = {
           reset_at: string
         }[]
       }
+      consume_shared_rate_limit: {
+        Args: {
+          p_bucket: string
+          p_limit: number
+          p_subject: string
+          p_window_seconds: number
+        }
+        Returns: {
+          allowed: boolean
+          retry_after: number
+        }[]
+      }
       log_audit_event: {
         Args: {
           _action: string
@@ -953,6 +993,15 @@ export type Database = {
           _project_id?: string
         }
         Returns: string
+      }
+      save_storyboard_atomic: {
+        Args: {
+          p_expected_version: number
+          p_frames: Json
+          p_project_id: string
+          p_settings: Json
+        }
+        Returns: Json
       }
       save_workspace_atomic: {
         Args: {
@@ -970,6 +1019,14 @@ export type Database = {
       storage_path_owned_by_user: {
         Args: { _object_name: string }
         Returns: boolean
+      }
+      update_agent_storyboard_settings: {
+        Args: {
+          p_expected_version: number
+          p_project_id: string
+          p_settings: Json
+        }
+        Returns: Json
       }
       user_owns_project: { Args: { _project_id: string }; Returns: boolean }
       user_owns_scene: { Args: { _scene_id: string }; Returns: boolean }

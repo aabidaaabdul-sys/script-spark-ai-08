@@ -1,0 +1,48 @@
+import { createStart, createMiddleware } from "@tanstack/react-start";
+import { API_LIMITS, RequestValidationError } from "@/lib/request-security";
+import { checkGenerationAccess } from "@/lib/api-security.server";
+
+const securityMiddleware = createMiddleware().server(async ({ request, pathname, next }) => {
+  const started = Date.now();
+  const requestId = crypto.randomUUID();
+  let response: Response;
+  if (Object.hasOwn(API_LIMITS, pathname)) {
+    const rejected = await checkGenerationAccess(request, pathname as keyof typeof API_LIMITS);
+    if (rejected) response = rejected;
+    else {
+      try { response = (await next()).response; }
+      catch (err) { response = Response.json({ error: err instanceof RequestValidationError ? err.message : "Request failed. Please retry." }, { status: err instanceof RequestValidationError ? err.status : 500 }); }
+    }
+    // Do not log scripts, query strings, tokens, IPs, provider bodies or exception objects.
+    console.info(JSON.stringify({ requestId, endpoint: pathname, status: response.status, ms: Date.now() - started }));
+  } else response = (await next()).response;
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  if (new URL(request.url).protocol === "https:") headers.set("Strict-Transport-Security", "max-age=31536000");
+  headers.set("X-Request-Id", requestId);
+  if (pathname.startsWith("/api/") || pathname === "/projects" || pathname === "/auth" || pathname.includes("oauth") || pathname === "/mcp") headers.set("Cache-Control", "no-store");
+  let body: BodyInit | null = response.body;
+  if (headers.get("content-type")?.includes("text/html")) {
+    const html = await response.text();
+    const hashes: string[] = [];
+    for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+      if (!match[1]) continue;
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(match[1]));
+      hashes.push(`'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
+    }
+    const cloudUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const cloudOrigin = cloudUrl ? new URL(cloudUrl).origin : "";
+    const websocketOrigin = cloudOrigin.replace(/^https:/,"wss:");
+    const csp = ["default-src 'self'", `script-src 'self' ${hashes.join(" ")}`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "media-src 'self' blob: data:", `connect-src 'self' ${cloudOrigin} ${websocketOrigin} https://oauth.lovable.app`, "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self' https://lovable.dev https://www.lovable.dev", "frame-src https://oauth.lovable.app"].join("; ");
+    // Development HMR injects inline/eval code; production blocks it. Existing React
+    // controls require style attributes, hence the documented style-only exception.
+    headers.set(import.meta.env.DEV ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy", csp);
+    headers.delete("content-length");
+    body = html;
+  }
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+});
+
+export const startInstance = createStart(() => ({ requestMiddleware: [securityMiddleware] }));
