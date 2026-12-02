@@ -132,6 +132,7 @@ function CloudProjectsPage() {
   };
 
   const handleDeleteProject = async (id: string) => {
+    if (!window.confirm("Delete this cloud project? Your browser copy is not removed.")) return;
     const { error } = await supabase.from("projects").delete().eq("id", id);
     if (error) {
       toast.error(error.message);
@@ -298,7 +299,7 @@ function CloudProjectsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-medium text-foreground">
-                        {g.client_name || g.oauth_client_id} → {projectMap.get(g.project_id) ?? g.project_id}
+                        {g.client_name || "Connected assistant"} → {projectMap.get(g.project_id) ?? "Unavailable project"}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
                         {g.revoked_at ? `Revoked ${new Date(g.revoked_at).toLocaleString()}` : g.expires_at ? `Expires ${new Date(g.expires_at).toLocaleString()}` : "Active"}
@@ -346,7 +347,7 @@ function CloudProjectsPage() {
                 <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
                   <span>
                     <span className="font-mono text-primary">{ev.action}</span>{" "}
-                    <span className="text-muted-foreground">by {ev.actor}{ev.client_id ? ` (${ev.client_id})` : ""}</span>
+                    <span className="text-muted-foreground">by {ev.actor}</span>
                   </span>
                   <span className="font-mono text-[10px] text-muted-foreground">
                     {new Date(ev.created_at).toLocaleString()}

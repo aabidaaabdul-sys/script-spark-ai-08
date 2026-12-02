@@ -1,3 +1,4 @@
+import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWebMCP } from "use-webmcp-tool";
 import { Button } from "@/components/ui/button";
@@ -92,7 +93,7 @@ class InspectFlowError extends Error {
 async function postJson<T>(url: string, body: unknown, signal: AbortSignal): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await generationFetch(url, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
     throw new HttpError("Network error — check your connection.", 0);

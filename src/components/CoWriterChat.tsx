@@ -1,3 +1,4 @@
+import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -160,7 +161,7 @@ export function CoWriterChat({
             speaker: m.role === "assistant" ? ("cowriter" as const) : ("user" as const),
             content: m.content,
           }));
-        const res = await fetch("/api/cowriter", {
+        const res = await generationFetch("/api/cowriter", {
           method: "POST",
           signal: ctrl.signal,
           headers: { "Content-Type": "application/json" },

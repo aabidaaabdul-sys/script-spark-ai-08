@@ -1,3 +1,4 @@
+import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { HardDrive, Mic2 } from "lucide-react";
@@ -332,7 +333,7 @@ export function DubbingStudio({
     async (line: DialogueLineItem) => {
       setGeneratingLineId(line.id);
       try {
-        const res = await fetch("/api/voice", {
+        const res = await generationFetch("/api/voice", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

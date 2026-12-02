@@ -1,3 +1,4 @@
+import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -203,7 +204,7 @@ export function VoiceStudio({
         voiceId,
       }));
 
-      const res = await fetch("/api/voice", {
+      const res = await generationFetch("/api/voice", {
         method: "POST",
         signal: ctrl.signal,
         headers: { "Content-Type": "application/json" },

@@ -1,3 +1,5 @@
+import { parseGenerationEvent } from "@/lib/generation-event";
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -19,7 +21,7 @@ const Body = z.object({
   // Allow extremely large scripts (~2M chars ≈ ~300k+ words). Internally chunked.
   script: z.string().min(1).max(2_000_000),
   mode: z.enum(MODES).default("standard"),
-});
+}).strict();
 
 // Soft threshold: anything bigger is processed in smart chunks with shared context.
 const CHUNK_THRESHOLD = 18_000; // characters
@@ -418,18 +420,10 @@ async function pipeUpstreamToClient(
       if (line.endsWith("\r")) line = line.slice(0, -1);
       if (!line.startsWith("data: ")) continue;
       const payload = line.slice(6).trim();
-      if (payload === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(payload);
-        const delta = parsed.choices?.[0]?.delta?.content as string | undefined;
-        if (delta) {
-          acc += delta;
-          // Re-emit as a clean SSE event downstream.
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`));
-        }
-      } catch {
-        buffer = line + "\n" + buffer;
-        break;
+      const event = parseGenerationEvent(payload);
+      if (event.delta) {
+        acc += event.delta;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: event.delta } }] })}\n\n`));
       }
     }
   }
@@ -482,7 +476,7 @@ async function tryProvidersStream(opts: {
       const upstream = await callStream(provider, opts.system, opts.user, opts.signal);
       if (upstream.ok && upstream.body) return { upstream, provider };
       const errText = await upstream.text().catch(() => "");
-      console.error(`[convert] ${provider.name} ${upstream.status}: ${errText.slice(0, 400)}`);
+      console.warn("[convert] upstream rejected", upstream.status);
       if (upstream.status === 401 || upstream.status === 403)
         lastErrorMsg = `${provider.name} API key is invalid or unauthorized.`;
       else if (upstream.status === 429)
@@ -493,7 +487,7 @@ async function tryProvidersStream(opts: {
         lastErrorMsg = `${provider.name} server error (${upstream.status}). Trying fallback…`;
       else lastErrorMsg = `${provider.name} error (${upstream.status}).`;
     } catch (e) {
-      console.error(`[convert] ${provider.name} threw:`, e);
+      console.warn("[convert] upstream request failed");
       lastErrorMsg = `${provider.name} request failed. Trying fallback…`;
     }
   }
@@ -504,11 +498,12 @@ export const Route = createFileRoute("/api/convert")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/convert"].timeout)]) });
         const providers = getProviders();
         if (providers.length === 0) {
           return new Response(
             JSON.stringify({
-              error: "Service is not configured. Please add LOVABLE_API_KEY or OPENAI_API_KEY.",
+              error: "Conversion is temporarily unavailable.",
             }),
             { status: 500, headers: { "Content-Type": "application/json" } },
           );
@@ -516,8 +511,9 @@ export const Route = createFileRoute("/api/convert")({
 
         let parsed;
         try {
-          parsed = Body.parse(await request.json());
-        } catch {
+          parsed = Body.parse(await readBoundedJson(request, API_LIMITS["/api/convert"].bytes));
+        } catch (error) {
+          if (error instanceof RequestValidationError) throw error;
           return new Response(
             JSON.stringify({ error: "Invalid request. Send { script, mode }." }),
             { status: 400, headers: { "Content-Type": "application/json" } },
@@ -564,7 +560,7 @@ export const Route = createFileRoute("/api/convert")({
             try {
               let priorTail = "";
               for (let i = 0; i < chunks.length; i++) {
-                if (request.signal.aborted) break;
+                if (request.signal.aborted) throw new Error("Generation cancelled");
                 const userPrompt = buildChunkUserPrompt({
                   fullChunk: chunks[i],
                   index: i,
@@ -579,8 +575,9 @@ export const Route = createFileRoute("/api/convert")({
                   signal: request.signal,
                 });
                 if ("errorMsg" in result) {
-                  emitSSE(controller, encoder, `\n\n[Generation interrupted at part ${i + 1}/${chunks.length}: ${result.errorMsg}]\n`);
-                  break;
+                  controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`));
+                  controller.close();
+                  return;
                 }
                 if (i > 0) emitSSE(controller, encoder, "\n\n");
                 const partText = await pipeUpstreamToClient(result.upstream, controller, encoder);
@@ -588,9 +585,9 @@ export const Route = createFileRoute("/api/convert")({
               }
               controller.enqueue(encoder.encode("data: [DONE]\n\n"));
             } catch (e) {
-              console.error("[convert] chunked stream failed:", e);
+              console.warn("[convert] stream interrupted");
               try {
-                emitSSE(controller, encoder, "\n\n[Generation error. Please retry.]");
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`));
               } catch {}
             } finally {
               try { controller.close(); } catch {}

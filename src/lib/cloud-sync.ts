@@ -44,6 +44,7 @@ export async function uploadPrivateAssetWithRetry(opts: {
   metadata?: Record<string, unknown>;
   maxAttempts?: number;
 }): Promise<{ assetId: string; objectPath: string }> {
+  if (opts.blob.size < 1 || opts.blob.size > (opts.bucket === "storyboard-images" ? 15 : 50) * 1024 * 1024 || opts.mimeType !== opts.blob.type || !/^[A-Za-z0-9/_-]+\.[A-Za-z0-9]+$/.test(opts.objectSubpath) || opts.objectSubpath.includes("..")) throw new Error("Unsupported file or path.");
   const objectPath = `${opts.userId}/${opts.projectId}/${opts.objectSubpath}`;
   // 1. Register pending asset record first so failed uploads can be tracked & cleaned up
   const { data: asset, error: insertErr } = await supabase
@@ -57,7 +58,7 @@ export async function uploadPrivateAssetWithRetry(opts: {
       mime_type: opts.mimeType,
       size_bytes: opts.blob.size,
       status: "pending",
-      metadata: (opts.metadata ?? {}) as unknown as import("@/integrations/supabase/types").Json,
+      metadata: (opts.metadata ?? {}) as unknown as NonNullable<import("@/integrations/supabase/types").Json>,
     })
     .select("id")
     .single();
@@ -72,7 +73,8 @@ export async function uploadPrivateAssetWithRetry(opts: {
       upsert: true,
     });
     if (!error) {
-      await supabase.from("assets").update({ status: "ready" }).eq("id", asset.id);
+      const { error: readyError } = await supabase.from("assets").update({ status: "ready" }).eq("id", asset.id);
+      if (readyError) throw new Error("Upload finished, but cloud confirmation failed. Your local copy is safe.");
       return { assetId: asset.id, objectPath };
     }
     lastErr = error;
@@ -131,7 +133,7 @@ export async function saveDraftToCloudProject(opts: {
     p_title: opts.title,
     p_language: opts.language,
     p_mode: opts.mode,
-    p_scripts: scripts as unknown as Json,
+    p_scripts: scripts as unknown as NonNullable<Json>,
   };
   const { data, error } = await supabase.rpc("save_workspace_atomic", args as unknown as Database["public"]["Functions"]["save_workspace_atomic"]["Args"]);
   if (error) throw new Error(error.message);
@@ -220,7 +222,7 @@ export async function importLocalWorkspaceToCloud(
             customStyle: (localSb.customStyle ?? "").slice(0, 300),
             aspect: localSb.aspect ?? "16:9",
             quality: localSb.quality ?? "cinematic",
-          } as unknown as Json,
+          } as unknown as NonNullable<Json>,
         })
         .eq("project_id", projectId)
         .select("id")
@@ -266,11 +268,12 @@ export async function importLocalWorkspaceToCloud(
           });
         }
         const { error } = await supabase.from("storyboard_frames").insert(rows);
-        if (!error) importedFrames = rows.length;
+        if (error) throw new Error("Storyboard frame import failed.");
+        importedFrames = rows.length;
       }
     }
   } catch {
-    // Local storyboard optional
+    throw new Error("Your scripts were saved, but storyboard import needs retry. All browser copies are intact.");
   }
 
   return { projectId, version, importedFrames, uploadedImages };
@@ -279,13 +282,14 @@ export async function importLocalWorkspaceToCloud(
 /** Clean up orphaned pending/failed/deleted asset records and their storage objects for the signed-in owner. */
 export async function cleanupOrphanAssets(userId: string): Promise<number> {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { data } = await supabase
+  const { data, error: readError } = await supabase
     .from("assets")
     .select("id, bucket, object_path, status, updated_at")
     .eq("owner_id", userId)
     .or(`status.eq.deleted,status.eq.failed,and(status.eq.pending,updated_at.lt.${cutoff})`)
     .limit(100);
 
+  if (readError) throw new Error("Could not read files for cleanup.");
   if (!data?.length) return 0;
   const byBucket = new Map<string, string[]>();
   for (const row of data) {
@@ -294,9 +298,11 @@ export async function cleanupOrphanAssets(userId: string): Promise<number> {
     byBucket.set(row.bucket, list);
   }
   for (const [bucket, paths] of byBucket) {
-    await supabase.storage.from(bucket).remove(paths);
+    const { error } = await supabase.storage.from(bucket).remove(paths);
+    if (error) throw new Error("File cleanup failed. Retry before removing metadata.");
   }
   const ids = data.map((r) => r.id);
-  await supabase.from("assets").delete().in("id", ids);
+  const { error: deleteError } = await supabase.from("assets").delete().in("id", ids);
+  if (deleteError) throw new Error("Files removed, but metadata cleanup needs retry.");
   return ids.length;
 }

@@ -1,3 +1,4 @@
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { SHOT_TYPES } from "@/lib/storyboard-types";
@@ -17,12 +18,12 @@ const Scene = z.object({
   characters: z.array(z.string().max(60)).max(20).default([]),
   action: s(2000),
   dialogue: s(1200),
-});
+}).strict();
 const Body = z.object({
   scenes: z.array(Scene).min(1).max(15),
   characters: z.array(z.record(z.string(), z.string().max(400))).max(60).default([]),
   locations: z.array(z.record(z.string(), z.string().max(400))).max(60).default([]),
-});
+}).strict();
 
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -39,7 +40,8 @@ Rules:
 - Pick shots that fit the scene; do not force dramatic angles on simple scenes.`;
 
 async function readResponsesStream(r: Response): Promise<string> {
-  const reader = r.body!.getReader();
+  if (!r.body) throw new Error("Empty analysis stream");
+  const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
   let text = "";
@@ -74,12 +76,14 @@ export const Route = createFileRoute("/api/sb-analyze")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-analyze"].timeout)]) });
         const key = process.env["LOVABLE_API_KEY"];
         if (!key) return json({ error: "Analysis service is not configured." }, 500);
         let body: z.infer<typeof Body>;
         try {
-          body = Body.parse(await request.json());
-        } catch {
+          body = Body.parse(await readBoundedJson(request, API_LIMITS["/api/sb-analyze"].bytes));
+        } catch (error) {
+          if (error instanceof RequestValidationError) throw error;
           return json({ error: "Invalid analysis request." }, 400);
         }
         const input = {
@@ -109,7 +113,7 @@ export const Route = createFileRoute("/api/sb-analyze")({
         }
         if (!r.ok) {
           const t = await r.text().catch(() => "");
-          console.error("[sb-analyze]", r.status, t.slice(0, 300));
+          console.warn("[sb-analyze] upstream rejected", r.status);
           const msg =
             r.status === 429 ? "Too many requests. Please wait a moment." :
             r.status === 402 ? "Credits are used up. Add credits to continue." :
@@ -122,7 +126,7 @@ export const Route = createFileRoute("/api/sb-analyze")({
           parsed = JSON.parse(text);
         } catch (e) {
           if (request.signal.aborted) return new Response(null, { status: 499 });
-          console.error("[sb-analyze] parse", e);
+          console.warn("[sb-analyze] invalid response");
           return json({ error: "Script analysis returned unreadable data. Retry." }, 502);
         }
         const str = (v: unknown, n = 400) => (typeof v === "string" ? v.slice(0, n) : "");

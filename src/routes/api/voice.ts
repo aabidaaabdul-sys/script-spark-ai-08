@@ -1,3 +1,4 @@
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -15,24 +16,24 @@ import { z } from "zod";
 
 const SegmentKind = z.enum(["narration", "dialogue", "scene"]);
 const Override = z.object({
-  character: z.string().min(1),
-  voiceId: z.string().min(1),
+  character: z.string().min(1).max(80),
+  voiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/),
 });
 
 const Body = z.object({
   script: z.string().min(1).max(60_000),
-  narratorVoiceId: z.string().min(1),
-  defaultMaleVoiceId: z.string().optional(),
-  defaultFemaleVoiceId: z.string().optional(),
-  overrides: z.array(Override).default([]),
+  narratorVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/),
+  defaultMaleVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/).optional(),
+  defaultFemaleVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/).optional(),
+  overrides: z.array(Override.strict()).max(60).default([]),
   speed: z.number().min(0.7).max(1.2).default(1.0),
   stability: z.number().min(0).max(1).default(0.45),
   similarity: z.number().min(0).max(1).default(0.8),
   style: z.number().min(0).max(1).default(0.4),
   model: z.enum(["eleven_multilingual_v2", "eleven_turbo_v2_5"]).default("eleven_multilingual_v2"),
   // Optional vibe override: trailer / horror / documentary / drama / standard
-  vibe: z.string().default("standard"),
-});
+  vibe: z.string().max(40).default("standard"),
+}).strict();
 
 type Segment = {
   kind: "narration" | "dialogue" | "scene";
@@ -270,7 +271,7 @@ async function tts(
   });
   if (!r.ok) {
     const t = await r.text().catch(() => "");
-    console.error("[voice] ElevenLabs error", r.status, t.slice(0, 300));
+    console.warn("[voice] upstream rejected", r.status);
     let msg = `Voice service error (${r.status}).`;
     if (r.status === 401) msg = "Voice API key is invalid or missing permissions.";
     else if (r.status === 429) msg = "Voice rate limit reached. Please retry in a moment.";
@@ -298,6 +299,7 @@ export const Route = createFileRoute("/api/voice")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/voice"].timeout)]) });
         const apiKey = process.env.ELEVENLABS_API_KEY;
         if (!apiKey) {
           return new Response(
@@ -307,12 +309,12 @@ export const Route = createFileRoute("/api/voice")({
         }
         let body;
         try {
-          body = Body.parse(await request.json());
+          body = Body.parse(await readBoundedJson(request, API_LIMITS["/api/voice"].bytes));
         } catch (e) {
+          if (e instanceof RequestValidationError) throw e;
           return new Response(
             JSON.stringify({
               error: "Invalid voice request.",
-              detail: e instanceof Error ? e.message : String(e),
             }),
             { status: 400, headers: { "Content-Type": "application/json" } },
           );
@@ -338,7 +340,7 @@ export const Route = createFileRoute("/api/voice")({
         const safeSegs: Segment[] = [];
         for (const s of segs) {
           used += s.text.length;
-          if (used > MAX_CHARS) break;
+          if (used > MAX_CHARS) return Response.json({ error: "Voice generation supports up to 12,000 spoken characters per request. Select a shorter section." }, { status: 413 });
           safeSegs.push(s);
         }
 
@@ -400,7 +402,7 @@ export const Route = createFileRoute("/api/voice")({
             });
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            console.error("[voice] segment failed:", msg);
+            console.warn("[voice] segment generation failed");
             // Surface the first failure clearly instead of producing partial silence.
             return new Response(
               JSON.stringify({ error: msg }),

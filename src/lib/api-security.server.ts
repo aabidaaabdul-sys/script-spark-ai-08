@@ -4,6 +4,9 @@ import { API_LIMITS, originAllowed, rateLimitResponse } from "./request-security
 /** Only the edge-controlled header is accepted; forwarded/client identifiers are ignored. */
 export function trustedGuestAddress(request: Request, development: boolean): string | null {
   if (development) return "local-development";
+  // A header alone is not sufficient on an arbitrary reverse proxy.
+  const edgeMetadata = (request as Request & { cf?: unknown }).cf;
+  if (!edgeMetadata || typeof edgeMetadata !== "object") return null;
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || ip.length > 45 || !/^[0-9a-fA-F:.]+$/.test(ip)) return null;
   return ip.toLowerCase();

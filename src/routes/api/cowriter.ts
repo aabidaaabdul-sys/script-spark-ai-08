@@ -1,3 +1,4 @@
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   buildCowriterMessages,
@@ -52,6 +53,7 @@ export const Route = createFileRoute("/api/cowriter")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/cowriter"].timeout)]) });
         const providers = getProviders();
         if (providers.length === 0) {
           return new Response(
@@ -61,8 +63,9 @@ export const Route = createFileRoute("/api/cowriter")({
         }
         let body;
         try {
-          body = CowriterBodySchema.parse(await request.json());
-        } catch {
+          body = CowriterBodySchema.parse(await readBoundedJson(request, API_LIMITS["/api/cowriter"].bytes));
+        } catch (error) {
+          if (error instanceof RequestValidationError) throw error;
           return new Response(
             JSON.stringify({ error: "Invalid request body." }),
             { status: 400, headers: { "Content-Type": "application/json" } },
@@ -81,13 +84,13 @@ export const Route = createFileRoute("/api/cowriter")({
               break;
             }
             const t = await r.text().catch(() => "");
-            console.error(`[cowriter] ${provider.name} ${r.status}: ${t.slice(0, 300)}`);
+            console.warn("[cowriter] upstream rejected", r.status);
             if (r.status === 429) lastErr = "Rate limit reached. Please wait a moment and retry.";
             else if (r.status === 402) lastErr = "Credits exhausted. Add credits in Workspace → Usage.";
             else if (r.status === 401 || r.status === 403) lastErr = "Key unauthorized.";
             else lastErr = `${provider.name} error (${r.status}).`;
           } catch (e) {
-            console.error(`[cowriter] ${provider.name} threw:`, e);
+            console.warn("[cowriter] upstream request failed");
             lastErr = `${provider.name} request failed.`;
           }
         }

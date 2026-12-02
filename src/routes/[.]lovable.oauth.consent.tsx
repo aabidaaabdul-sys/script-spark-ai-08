@@ -37,9 +37,9 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
   }),
   beforeLoad: async ({ search, location }) => {
     if (!search.authorization_id) throw new Error("Missing authorization_id");
-    const { data } = await supabase.auth.getSession();
+    const { data } = await supabase.auth.getUser();
     const next = location.pathname + location.searchStr;
-    if (!data.session) throw redirect({ to: "/auth", search: { next } });
+    if (!data.user) throw redirect({ to: "/auth", search: { next } });
   },
   loader: async ({ location }) => {
     const authorizationId = new URLSearchParams(location.search).get("authorization_id") ?? "";
@@ -57,13 +57,18 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
 
     return { details: data, projects: projects ?? [] };
   },
+  head: () => ({ meta: [
+    { title: "Agent Consent — ScriptForge" }, { name: "description", content: "Approve specific projects and permissions for a connected assistant." },
+    { property: "og:title", content: "Agent Consent — ScriptForge" }, { property: "og:description", content: "Control private project access." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   component: ConsentPage,
   errorComponent: ({ error }) => (
     <main className="flex min-h-screen items-center justify-center bg-spotlight px-4">
       <div className="max-w-md rounded-xl border border-destructive/40 bg-card p-6 text-sm">
         <h1 className="font-semibold text-foreground">Authorization request failed</h1>
         <p className="mt-2 text-xs text-muted-foreground">
-          Could not load this authorization request: {error instanceof Error ? error.message : String(error)}
+          This authorization request is unavailable or expired. Please start a new connection.
         </p>
       </div>
     </main>
@@ -73,7 +78,7 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
 function ConsentPage() {
   const { details, projects } = Route.useLoaderData();
   const { authorization_id } = Route.useSearch();
-  const [selectedProjects, setSelectedProjects] = useState<string[]>(() => projects.slice(0, 1).map((p) => p.id));
+  const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [scopes, setScopes] = useState<string[]>([...DEFAULT_SCOPES]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,11 +96,13 @@ function ConsentPage() {
     setBusy(true);
     setError(null);
     try {
+      if (!details?.client?.id) throw new Error("Verified client identity is missing.");
       if (approve && selectedProjects.length > 0 && scopes.length > 0) {
         const { data: userRes } = await supabase.auth.getUser();
+        if (!userRes.user) throw new Error("Sign in again before approving access.");
         if (userRes.user) {
           for (const projectId of selectedProjects) {
-            await supabase.from("mcp_grants").upsert(
+            const { error: grantError } = await supabase.from("mcp_grants").upsert(
               {
                 owner_id: userRes.user.id,
                 oauth_client_id: clientId,
@@ -106,6 +113,7 @@ function ConsentPage() {
               },
               { onConflict: "owner_id,oauth_client_id,project_id" },
             );
+            if (grantError) throw new Error("Project permissions could not be saved. Access was not approved.");
             await supabase.rpc("log_audit_event", {
               _actor: "user",
               _client_id: clientId,
@@ -122,7 +130,7 @@ function ConsentPage() {
         : await oauthApi().denyAuthorization(authorization_id);
       if (decideErr) {
         setBusy(false);
-        setError(decideErr.message);
+        setError("Authorization could not finish. Please retry.");
         return;
       }
       const target = data?.redirect_url ?? data?.redirect_to;
@@ -134,7 +142,7 @@ function ConsentPage() {
       window.location.href = target;
     } catch (err) {
       setBusy(false);
-      setError(err instanceof Error ? err.message : "Could not complete authorization decision.");
+      setError("Could not complete authorization. Please retry or deny this request.");
     }
   }
 

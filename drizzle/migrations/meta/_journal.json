@@ -50,6 +50,20 @@
       "when": 1796101607269,
       "tag": "0006_shared_atomic_limits_and_storyboard_save",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796221777322,
+      "tag": "0007_production_agent_write_and_audit_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796222032426,
+      "tag": "0008_shared_limiter_explicit_private_permissions",
+      "breakpoints": true
     }
   ]
 }

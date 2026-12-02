@@ -86,7 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw new Error("Sign-out could not finish. Please retry.");
     setUser(null);
     setProfile(null);
     await router.navigate({ to: "/", replace: true });

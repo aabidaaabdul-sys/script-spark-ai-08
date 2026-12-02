@@ -1,5 +1,7 @@
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { imageBytesMatch } from "@/lib/request-security";
 import { getImageService, ImageGenError } from "@/lib/image-generation.server";
 
 const MAX_REF_BYTES = 4 * 1024 * 1024;
@@ -22,8 +24,8 @@ const Body = z.object({
       cameraShot: z.string().max(80).optional(),
       visualStyle: z.string().max(300).optional(),
     })
-    .default({}),
-});
+    .strict().default({}),
+}).strict();
 
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), {
@@ -35,10 +37,12 @@ export const Route = createFileRoute("/api/sb-image")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-image"].timeout)]) });
         let body: z.infer<typeof Body>;
         try {
-          body = Body.parse(await request.json());
-        } catch {
+          body = Body.parse(await readBoundedJson(request, API_LIMITS["/api/sb-image"].bytes));
+        } catch (error) {
+          if (error instanceof RequestValidationError) throw error;
           return json({ error: "Invalid image request." }, 400);
         }
         const refs: { mime: string; bytes: Uint8Array }[] = [];
@@ -46,6 +50,7 @@ export const Route = createFileRoute("/api/sb-image")({
           const m = r.match(/^data:([^;]+);base64,(.+)$/);
           if (!m || !ALLOWED.includes(m[1])) return json({ error: "Reference images must be PNG, JPEG or WebP." }, 400);
           const bytes = Uint8Array.from(Buffer.from(m[2], "base64"));
+          if (!imageBytesMatch(bytes, m[1] ?? "")) return json({ error: "Reference image content does not match its type." }, 400);
           if (bytes.byteLength > MAX_REF_BYTES) return json({ error: "Reference image is larger than 4 MB." }, 400);
           refs.push({ mime: m[1], bytes });
         }
@@ -80,7 +85,7 @@ export const Route = createFileRoute("/api/sb-image")({
         } catch (e) {
           if (request.signal.aborted) return new Response(null, { status: 499 });
           if (e instanceof ImageGenError) return json({ error: e.message }, e.status >= 500 ? 502 : e.status);
-          console.error("[sb-image]", e);
+          console.warn("[sb-image] generation failed");
           return json({ error: "Image generation failed. Please retry." }, 502);
         }
       },

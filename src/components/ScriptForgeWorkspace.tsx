@@ -1,3 +1,5 @@
+import { parseGenerationEvent } from "@/lib/generation-event";
+import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -176,6 +178,8 @@ export function ScriptForgeWorkspace() {
       hinglishAbortRef.current?.abort();
       const ctrl = new AbortController();
       hinglishAbortRef.current = ctrl;
+      const previousMeaning = readWorkspaceDraft(localStorage).meaningScript;
+      let completed = false;
       setHinglish("");
       setHinglishBusy(true);
 
@@ -195,19 +199,19 @@ export function ScriptForgeWorkspace() {
       };
 
       try {
-        const res = await fetch("/api/convert", {
+        const res = await generationFetch("/api/convert", {
           method: "POST",
           signal: ctrl.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ script: englishScript, mode: translationMode }),
         });
         if (!res.ok || !res.body) {
-          setHinglishBusy(false);
-          return;
+          throw new Error("Translation could not finish");
         }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let streamDone = false;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -219,25 +223,21 @@ export function ScriptForgeWorkspace() {
             if (line.endsWith("\r")) line = line.slice(0, -1);
             if (!line.startsWith("data: ")) continue;
             const payload = line.slice(6).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const parsed = JSON.parse(payload);
-              const delta = parsed.choices?.[0]?.delta?.content as string | undefined;
-              if (delta) schedule(delta);
-            } catch {
-              buffer = line + "\n" + buffer;
-              break;
-            }
+            const event = parseGenerationEvent(payload);
+            if (event.done) streamDone = true;
+            if (event.delta) schedule(event.delta);
           }
         }
+        if (ctrl.signal.aborted || !streamDone) throw new Error("Translation interrupted");
         flush();
+        completed = true;
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== "AbortError") {
-          console.error("translation error", err);
+          toast.error("Meaning translation could not finish. Your previous version is safe.");
         }
       } finally {
         if (rafId != null) cancelAnimationFrame(rafId);
-        flush();
+        if (completed) flush(); else { pending = ""; setHinglish(previousMeaning); }
         setHinglishBusy(false);
       }
     },
@@ -282,6 +282,10 @@ export function ScriptForgeWorkspace() {
     hinglishAbortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const previousOutput = output;
+    const previousMeaning = hinglish;
+    let completed = false;
+    let stopStream = () => {};
     setOutput("");
     setHinglish("");
     setHistory([]);
@@ -294,7 +298,7 @@ export function ScriptForgeWorkspace() {
     }, 60);
 
     try {
-      const res = await fetch("/api/convert", {
+      const res = await generationFetch("/api/convert", {
         method: "POST",
         signal: ctrl.signal,
         headers: { "Content-Type": "application/json" },
@@ -322,6 +326,7 @@ export function ScriptForgeWorkspace() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let streamDone = false;
       let acc = "";
 
       // rAF-throttled UI updates so very large outputs don't block the main thread.
@@ -339,8 +344,10 @@ export function ScriptForgeWorkspace() {
         pending += s;
         if (rafId == null) rafId = requestAnimationFrame(flush);
       };
+      stopStream = () => { if (rafId != null) cancelAnimationFrame(rafId); pending = ""; };
 
       while (true) {
+        if (ctrl.signal.aborted) throw new Error("Generation cancelled");
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -351,23 +358,17 @@ export function ScriptForgeWorkspace() {
           if (line.endsWith("\r")) line = line.slice(0, -1);
           if (!line.startsWith("data: ")) continue;
           const payload = line.slice(6).trim();
-          if (payload === "[DONE]") continue;
-          try {
-            const parsed = JSON.parse(payload);
-            const delta = parsed.choices?.[0]?.delta?.content as
-              | string
-              | undefined;
-            if (delta) schedule(delta);
-          } catch {
-            buffer = line + "\n" + buffer;
-            break;
-          }
+          const event = parseGenerationEvent(payload);
+          if (event.done) streamDone = true;
+          if (event.delta) schedule(event.delta);
         }
       }
       if (rafId != null) cancelAnimationFrame(rafId);
       flush();
       void totalChunks;
 
+      if (!streamDone || ctrl.signal.aborted) throw new Error("Generation interrupted");
+      completed = true;
       setStage({ kind: "done" });
       toast.success(
         `Done in ${((Date.now() - startedAtRef.current) / 1000).toFixed(1)}s`,
@@ -386,7 +387,11 @@ export function ScriptForgeWorkspace() {
       setStage({ kind: "error", message: msg });
       toast.error(msg);
     }
-  }, [input, mode, translateToHinglish]);
+    finally {
+      stopStream();
+      if (!completed) { setOutput(previousOutput); setHinglish(previousMeaning); }
+    }
+  }, [input, mode, output, hinglish, translateToHinglish]);
 
   const cancelConvert = useCallback(() => {
     abortRef.current?.abort();
@@ -991,8 +996,17 @@ Example:
         userId={user?.id ?? null}
         cloudProjectId={user ? cloudProject?.id ?? null : null}
       />
-      {/* Footer trust strip */}
-      <footer className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-border/40 pt-5 text-[11px] text-muted-foreground sm:flex-row">
+      {/* Contact and support */}
+      <footer className="mt-8 space-y-4 border-t border-border/40 py-5 text-xs text-muted-foreground">
+        <section aria-labelledby="contact-heading" className="space-y-2">
+          <h2 id="contact-heading" className="text-base font-semibold text-foreground">Contact / Support</h2>
+          <p className="max-w-2xl leading-relaxed">Need help or facing an issue? Contact us directly through Instagram DM or email. We will be happy to help.</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <a href="https://www.instagram.com/abdulxsamad0/" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">Instagram <span className="sr-only">(opens in a new tab)</span></a>
+            <a href="mailto:aabidasamad07610761@gmail.com" className="break-all text-primary underline underline-offset-4">aabidasamad07610761@gmail.com</a>
+          </div>
+        </section>
+        <div className="flex flex-col justify-between gap-2 sm:flex-row">
         <span>© ScriptForge · Built for creators</span>
         <span className="flex items-center gap-3">
           <span>Meaning-locked</span>
@@ -1001,6 +1015,7 @@ Example:
           <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
           <span>Optional cloud sync</span>
         </span>
+        </div>
       </footer>
 
       {/* Floating Co-Writer trigger (mobile + desktop) */}

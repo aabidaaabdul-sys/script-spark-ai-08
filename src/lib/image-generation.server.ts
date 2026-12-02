@@ -51,7 +51,7 @@ function friendly(status: number, body: string) {
   if (status === 429) return "Too many image requests right now. Retrying shortly may help.";
   if (status === 402) return "Image credits are used up. Add credits to continue.";
   if (status === 403) return "The image service refused this request.";
-  if (status === 400) return `The image request was rejected: ${body.slice(0, 160)}`;
+  if (status === 400) return "The image request was rejected. Try a different prompt or reference image.";
   return `Image service error (${status}).`;
 }
 
@@ -98,7 +98,7 @@ class LovableGatewayProvider implements ImageProvider {
     }
     if (!r.ok) {
       const t = await r.text().catch(() => "");
-      console.error("[image] provider", r.status, t.slice(0, 300));
+      console.warn("[image] upstream rejected", r.status);
       throw new ImageGenError(friendly(r.status, t), r.status);
     }
     const data = await r.json();
@@ -116,5 +116,5 @@ export function getImageService(): ImageProvider {
     if (!key) throw new ImageGenError("Image service is not configured.", 500);
     return new LovableGatewayProvider(key, model);
   }
-  throw new ImageGenError(`Unknown image provider "${provider}".`, 500);
+  throw new ImageGenError("Image generation is temporarily unavailable.", 500);
 }

@@ -19,7 +19,7 @@ export type Database = {
           bucket: string
           created_at: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           mime_type: string
           object_path: string
           owner_id: string
@@ -30,11 +30,12 @@ export type Database = {
           type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           bucket: string
           created_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mime_type: string
           object_path: string
           owner_id?: string
@@ -49,7 +50,7 @@ export type Database = {
           bucket?: string
           created_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mime_type?: string
           object_path?: string
           owner_id?: string
@@ -73,7 +74,7 @@ export type Database = {
       audio_clips: {
         Row: {
           created_at: string
-          edits: Json
+          edits: NonNullable<Json>
           element_key: string
           id: string
           label: string
@@ -86,9 +87,10 @@ export type Database = {
           version: number
           voiceover_asset_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          edits?: Json
+          edits?: NonNullable<Json>
           element_key?: string
           id?: string
           label?: string
@@ -103,7 +105,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          edits?: Json
+          edits?: NonNullable<Json>
           element_key?: string
           id?: string
           label?: string
@@ -156,6 +158,7 @@ export type Database = {
           solo: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           character_name?: string | null
           created_at?: string
@@ -202,17 +205,18 @@ export type Database = {
           actor: string
           client_id: string | null
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           id: string
           owner_id: string
           project_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor: string
           client_id?: string | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           owner_id: string
           project_id?: string | null
@@ -222,7 +226,7 @@ export type Database = {
           actor?: string
           client_id?: string | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           owner_id?: string
           project_id?: string | null
@@ -250,6 +254,7 @@ export type Database = {
           text: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           character_name?: string
           created_at?: string
@@ -289,7 +294,7 @@ export type Database = {
           created_at: string
           frame_rate: number
           id: string
-          markers: Json
+          markers: NonNullable<Json>
           master_gain_db: number
           owner_id: string
           project_id: string
@@ -299,11 +304,12 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           frame_rate?: number
           id?: string
-          markers?: Json
+          markers?: NonNullable<Json>
           master_gain_db?: number
           owner_id?: string
           project_id: string
@@ -317,7 +323,7 @@ export type Database = {
           created_at?: string
           frame_rate?: number
           id?: string
-          markers?: Json
+          markers?: NonNullable<Json>
           master_gain_db?: number
           owner_id?: string
           project_id?: string
@@ -355,10 +361,11 @@ export type Database = {
           owner_id: string
           project_id: string
           scope: string
-          settings: Json
+          settings: NonNullable<Json>
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -369,7 +376,7 @@ export type Database = {
           owner_id?: string
           project_id: string
           scope: string
-          settings?: Json
+          settings?: NonNullable<Json>
           status?: string
           updated_at?: string
         }
@@ -383,7 +390,7 @@ export type Database = {
           owner_id?: string
           project_id?: string
           scope?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           status?: string
           updated_at?: string
         }
@@ -417,6 +424,7 @@ export type Database = {
           scopes: string[]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           client_name?: string
           created_at?: string
@@ -459,6 +467,7 @@ export type Database = {
           request_count: number
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           bucket_key: string
           client_id: string
@@ -483,6 +492,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -506,18 +516,19 @@ export type Database = {
           default_language: string
           default_mode: string
           owner_id: string
-          preferences: Json
+          preferences: NonNullable<Json>
           project_id: string
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           autosave_enabled?: boolean
           created_at?: string
           default_language?: string
           default_mode?: string
           owner_id?: string
-          preferences?: Json
+          preferences?: NonNullable<Json>
           project_id: string
           updated_at?: string
           version?: number
@@ -528,7 +539,7 @@ export type Database = {
           default_language?: string
           default_mode?: string
           owner_id?: string
-          preferences?: Json
+          preferences?: NonNullable<Json>
           project_id?: string
           updated_at?: string
           version?: number
@@ -556,6 +567,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           client_idempotency_key?: string | null
           created_at?: string
@@ -602,6 +614,7 @@ export type Database = {
           take_no: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           channels?: number
           character_name?: string
@@ -672,6 +685,7 @@ export type Database = {
           subject: string
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           bucket: string
           expires_at: string
@@ -703,6 +717,7 @@ export type Database = {
           time_of_day: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           action?: string
           created_at?: string
@@ -756,6 +771,7 @@ export type Database = {
           updated_at: string
           version_no: number
         }
+        ComputedFields: never
         Insert: {
           checksum?: string
           content?: string
@@ -803,7 +819,7 @@ export type Database = {
       }
       storyboard_frames: {
         Row: {
-          analysis: Json
+          analysis: NonNullable<Json>
           created_at: string
           current_asset_id: string | null
           edited_prompt: string | null
@@ -817,8 +833,9 @@ export type Database = {
           storyboard_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          analysis?: Json
+          analysis?: NonNullable<Json>
           created_at?: string
           current_asset_id?: string | null
           edited_prompt?: string | null
@@ -833,7 +850,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          analysis?: Json
+          analysis?: NonNullable<Json>
           created_at?: string
           current_asset_id?: string | null
           edited_prompt?: string | null
@@ -877,17 +894,18 @@ export type Database = {
           created_at: string
           id: string
           owner_id: string
-          settings: Json
+          settings: NonNullable<Json>
           source: string
           storyboard_id: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           changed_by?: string
           created_at?: string
           id?: string
           owner_id?: string
-          settings: Json
+          settings: NonNullable<Json>
           source: string
           storyboard_id: string
           version: number
@@ -897,7 +915,7 @@ export type Database = {
           created_at?: string
           id?: string
           owner_id?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           source?: string
           storyboard_id?: string
           version?: number
@@ -918,16 +936,17 @@ export type Database = {
           id: string
           owner_id: string
           project_id: string
-          settings: Json
+          settings: NonNullable<Json>
           settings_version: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           owner_id?: string
           project_id: string
-          settings?: Json
+          settings?: NonNullable<Json>
           settings_version?: number
           updated_at?: string
         }
@@ -936,7 +955,7 @@ export type Database = {
           id?: string
           owner_id?: string
           project_id?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           settings_version?: number
           updated_at?: string
         }

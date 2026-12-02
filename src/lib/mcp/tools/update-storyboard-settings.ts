@@ -48,32 +48,12 @@ export default defineTool({
     }
 
     const merged = { ...normalizeStoryboardSettings(sb.settings), ...cleanPatch };
-    const nextVersion = expectedVersion + 1;
-    const { data: updated, error: updErr } = await supabase
-      .from("storyboards")
-      .update({ settings: merged as unknown as Json, settings_version: nextVersion })
-      .eq("id", sb.id)
-      .eq("settings_version", expectedVersion)
-      .select("id, settings_version, updated_at")
-      .maybeSingle();
-    if (updErr) throw new ToolError(updErr.message);
-    if (!updated) {
-      throw new ToolError("Concurrent modification detected. Reload settings and retry.");
-    }
-
-    await supabase.from("storyboard_settings_history").insert({
-      owner_id: userId,
-      storyboard_id: sb.id,
-      version: nextVersion,
-      settings: merged as unknown as Json,
-      changed_by: clientId,
-      source: "mcp",
+    const { data: saved, error: saveError } = await supabase.rpc("update_agent_storyboard_settings", {
+      p_project_id: projectId, p_expected_version: expectedVersion, p_settings: merged as unknown as Json,
     });
-    await logMcpAudit(supabase, clientId, "storyboard.update_settings", projectId, {
-      fromVersion: expectedVersion,
-      toVersion: nextVersion,
-      patch: cleanPatch,
-    });
+    if (saveError || !saved || typeof saved !== "object" || Array.isArray(saved)) throw new ToolError("Storyboard update failed. No partial change was saved.");
+    if (saved["conflict"] === true) throw new ToolError("Concurrent modification detected. Reload settings and retry.");
+    const nextVersion = typeof saved["version"] === "number" ? saved["version"] : expectedVersion + 1;
 
     return {
       content: [{ type: "text", text: `Updated storyboard settings to v${nextVersion}.` }],
@@ -82,7 +62,7 @@ export default defineTool({
         projectId,
         version: nextVersion,
         settings: merged,
-        updatedAt: updated.updated_at,
+        updatedAt: saved["updatedAt"] ?? null,
       },
     };
   },

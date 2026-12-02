@@ -55,7 +55,8 @@ export async function enforceRateLimit(
   });
   if (error) throw new ToolError("Rate limit check unavailable. Try again shortly.");
   const row = Array.isArray(data) ? data[0] : data;
-  if (row && !row.allowed) {
+  if (!row) throw new ToolError("Rate limit check unavailable. Try again shortly.");
+  if (!row.allowed) {
     throw new ToolError(`Rate limit exceeded (${maxRequests} requests per ${windowSeconds}s). Reset at ${row.reset_at}.`);
   }
 }
@@ -72,7 +73,7 @@ export async function listGrantedProjectIds(
     .select("project_id, scopes, expires_at, revoked_at")
     .eq("oauth_client_id", clientId)
     .is("revoked_at", null);
-  if (error) throw new ToolError(`Could not verify project grants: ${error.message}`);
+  if (error) throw new ToolError("Could not verify project grants. Please retry.");
   return (data ?? [])
     .filter((g) => {
       if (g.expires_at && g.expires_at <= nowIso) return false;
@@ -101,13 +102,14 @@ export async function logMcpAudit(
   projectId: string | null,
   details: Record<string, unknown> = {},
 ): Promise<void> {
-  await supabase.rpc("log_audit_event", {
+  const { error } = await supabase.rpc("log_audit_event", {
     _actor: "mcp_client",
     _client_id: clientId,
     _action: action,
     ...(projectId ? { _project_id: projectId } : {}),
     _details: details as unknown as Json,
   });
+  if (error) throw new ToolError("Audit confirmation unavailable. Please retry.");
 }
 
 /** Prompt-injection boundary: mark all user-authored script/storyboard text explicitly as untrusted data. */

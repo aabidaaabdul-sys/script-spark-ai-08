@@ -144,3 +144,7 @@
     color: transparent;
   }
 }
+
+/* Google branding is intentionally independent of the studio accent. */
+:root { --google-background: #131314; --google-border: #8E918F; --google-foreground: #E3E3E3; }
+.google-sign-in { background: var(--google-background); border-color: var(--google-border); color: var(--google-foreground); font-size: 14px; font-weight: 500; line-height: 20px; padding-inline: 12px; }

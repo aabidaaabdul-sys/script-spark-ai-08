@@ -1,3 +1,4 @@
+import { imageBytesMatch } from "./request-security";
 /**
  * Storyboard cloud sync adapter for signed-in users.
  * - Signed-out users keep 100% IndexedDB local storage with zero network calls.
@@ -24,9 +25,11 @@ export function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string; 
   }
   const mimeType = match[1] ?? "image/png";
   const b64 = match[2] ?? "";
+  if (dataUrl.length > 21_000_000 || !["image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw new Error("Unsupported or oversized image.");
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (!imageBytesMatch(bytes, mimeType)) throw new Error("Image contents do not match the declared type.");
   const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
   return { blob: new Blob([bytes], { type: mimeType }), mimeType, ext };
 }
@@ -65,37 +68,13 @@ export async function syncStoryboardToCloud(opts: {
       .insert({
         owner_id: userId,
         project_id: projectId,
-        settings: nextSettings as unknown as Json,
+        settings: nextSettings as unknown as NonNullable<Json>,
         settings_version: 1,
       })
       .select("id, settings, settings_version")
       .single();
     if (error || !created) throw new Error(error?.message || "Could not create cloud storyboard.");
     sb = created;
-  } else if (JSON.stringify(sb.settings) !== JSON.stringify(nextSettings)) {
-    const nextVer = sb.settings_version + 1;
-    const { data: updated, error } = await supabase
-      .from("storyboards")
-      .update({
-        settings: nextSettings as unknown as Json,
-        settings_version: nextVer,
-      })
-      .eq("id", sb.id)
-      .eq("settings_version", sb.settings_version)
-      .select("id, settings, settings_version")
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (updated) {
-      sb = updated;
-      await supabase.from("storyboard_settings_history").insert({
-        owner_id: userId,
-        storyboard_id: sb.id,
-        version: nextVer,
-        settings: nextSettings as unknown as Json,
-        changed_by: userId,
-        source: "ui",
-      });
-    }
   }
 
   let uploadedImages = 0;
@@ -149,26 +128,24 @@ export async function syncStoryboardToCloud(opts: {
         lighting: f.lighting,
         mood: f.mood,
         imageKey: f.imageKey ?? null,
-      } as unknown as Json,
+      } as unknown as NonNullable<Json>,
       status,
       current_asset_id: assetId,
     });
   }
 
-  const { error: delErr } = await supabase
-    .from("storyboard_frames")
-    .delete()
-    .eq("storyboard_id", sb.id);
-  if (delErr) throw new Error(delErr.message);
-
-  if (frameRows.length > 0) {
-    const { error: insErr } = await supabase.from("storyboard_frames").insert(frameRows);
-    if (insErr) throw new Error(insErr.message);
-  }
+  const { data: saved, error: saveError } = await supabase.rpc("save_storyboard_atomic", {
+    p_project_id: projectId, p_expected_version: sb.settings_version,
+    p_settings: nextSettings as unknown as NonNullable<Json>, p_frames: frameRows as unknown as NonNullable<Json>,
+  });
+  if (saveError || !saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Storyboard could not be saved. Your browser copy is safe.");
+  if (saved["conflict"] === true) throw new Error("Storyboard changed elsewhere. Reload before saving; your browser copy is safe.");
+  const savedVersion = typeof saved["version"] === "number" ? saved["version"] : null;
+  if (savedVersion === null) throw new Error("Storyboard save was not confirmed.");
 
   return {
     storyboardId: sb.id,
-    settingsVersion: sb.settings_version,
+    settingsVersion: savedVersion,
     syncedFrames: frameRows.length,
     uploadedImages,
   };

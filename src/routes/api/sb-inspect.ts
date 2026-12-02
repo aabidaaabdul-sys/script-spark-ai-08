@@ -1,3 +1,4 @@
+import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { INSPECT_IMAGE_RE, MAX_INSPECT_IMAGE_CHARS, type InspectErrorCode } from "@/lib/storyboard-inspection";
@@ -26,8 +27,8 @@ const Body = z.object({
     cameraShot: z.string().max(80).default(""),
     lighting: z.string().max(200).default(""),
     style: z.string().max(300).default(""),
-  }),
-});
+  }).strict(),
+}).strict();
 
 const CHECKS = [
   "Character count", "Character identity & clothing", "Character positions", "Objects & props",
@@ -109,7 +110,7 @@ async function readStream(r: Response): Promise<string> {
         try { ev = JSON.parse(d); } catch { continue; }
         if (ev.type === "response.output_text.delta") text += ev.delta ?? "";
         if (ev.type === "response.refusal.delta" || ev.type === "response.refusal.done") {
-          throw new InspectStreamError(ev.delta || ev.refusal || "The inspection service refused to analyze this image.", "access_denied", 403);
+          throw new InspectStreamError("The inspection service refused to analyze this image.", "access_denied", 403);
         }
         if (ev.type === "response.incomplete") {
           const reason = ev.response?.incomplete_details?.reason;
@@ -119,7 +120,7 @@ async function readStream(r: Response): Promise<string> {
           throw new InspectStreamError("Inspection stopped before finishing the analysis.", "invalid_response", 502);
         }
         if (ev.type === "error" || ev.type === "response.failed")
-          throw new InspectStreamError(ev.error?.message || ev.response?.error?.message || "Inspection failed.", "upstream", 502);
+          throw new InspectStreamError("Inspection failed. Please retry.", "upstream", 502);
       }
     }
   }
@@ -130,11 +131,12 @@ export const Route = createFileRoute("/api/sb-inspect")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-inspect"].timeout)]) });
         const key = process.env["LOVABLE_API_KEY"];
         if (!key) return errJson(500, "config_error", "Inspection service is not configured.");
         let rawBody: unknown;
-        try { rawBody = await request.json(); }
-        catch { return errJson(400, "validation", "Invalid JSON in inspection request.", { details: ["Request body must be valid JSON."] }); }
+        try { rawBody = await readBoundedJson(request, API_LIMITS["/api/sb-inspect"].bytes); }
+        catch (error) { if (error instanceof RequestValidationError) throw error; return errJson(400, "validation", "Invalid JSON in inspection request.", { details: ["Request body must be valid JSON."] }); }
         let body: z.infer<typeof Body>;
         const parsedBody = Body.safeParse(rawBody);
         if (!parsedBody.success) {
@@ -183,21 +185,21 @@ export const Route = createFileRoute("/api/sb-inspect")({
         }
         if (!r.ok) {
           const t = await r.text().catch(() => "");
-          console.error("[sb-inspect]", r.status, t.slice(0, 300));
+          console.warn("[sb-inspect] upstream rejected", r.status);
           const up = parseUpstreamError(t);
-          if (r.status === 400) return errJson(400, "validation", up.message || "The inspection request was rejected.");
+          if (r.status === 400) return errJson(400, "validation", "The inspection request was rejected.");
           if (r.status === 401) return errJson(401, "config_error", "Inspection service authentication failed. Check server configuration.");
-          if (r.status === 402) return errJson(402, "credits_exhausted", up.message || "Credits are used up. Add credits to continue.");
-          if (r.status === 403) return errJson(403, "access_denied", up.message || "The inspection service denied this request.");
-          if (r.status === 404) return errJson(404, "model_unavailable", up.message || "The scene inspection model is currently unavailable.");
+          if (r.status === 402) return errJson(402, "credits_exhausted", "Credits are used up. Add credits to continue.");
+          if (r.status === 403) return errJson(403, "access_denied", "The inspection service denied this request.");
+          if (r.status === 404) return errJson(404, "model_unavailable", "The scene inspection model is currently unavailable.");
           if (r.status === 429) {
             const ra = Number(r.headers.get("Retry-After"));
-            return errJson(429, "rate_limited", up.message || "Too many inspection requests. Please wait a moment.", {
+            return errJson(429, "rate_limited", "Too many inspection requests. Please wait a moment.", {
               retryable: true,
               retryAfter: Number.isFinite(ra) && ra > 0 ? Math.ceil(ra) : undefined,
             });
           }
-          return errJson(502, "upstream", up.message || `Image inspection failed (${r.status}).`, { retryable: true });
+          return errJson(502, "upstream", `Image inspection failed (${r.status}).`, { retryable: true });
         }
         let parsed: any;
         try {
@@ -210,7 +212,7 @@ export const Route = createFileRoute("/api/sb-inspect")({
           if (e instanceof InspectStreamError) {
             return errJson(e.status, e.code, e.message, { retryable: e.code !== "access_denied" });
           }
-          console.error("[sb-inspect] parse", e);
+          console.warn("[sb-inspect] invalid response");
           return errJson(502, "invalid_response", "Inspection returned unreadable data. Retry inspection.", { retryable: true });
         }
         const s = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
