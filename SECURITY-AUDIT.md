@@ -1,6 +1,6 @@
 # ScriptCraft production security audit
 
-Date: November 30, 2026. Status: IN PROGRESS; not a release approval.
+Updated: December 3, 2026. Status: HARDENING VERIFIED IN PART; RELEASE NOT APPROVED.
 
 ## Initial prioritized findings (before hardening)
 
@@ -43,3 +43,35 @@ Date: November 30, 2026. Status: IN PROGRESS; not a release approval.
 
 ## Verification and remaining release gates
 Results will be recorded only after execution. Do not publish until unresolved high risks and live production checks are closed.
+
+
+## Applied hardening and exact migrations
+- `0005_production_ownership_and_oauth_boundaries`: child FK-owner validation triggers, OAuth-specific restrictive read/write policies, private storage OAuth boundaries, revoke public/anonymous RPC execution.
+- `0006_shared_atomic_limits_and_storyboard_save`: service-only atomic shared request counters, cloud-write limits, server-selected MCP limits, transactional storyboard save and agent settings/history/audit update.
+- `0007_production_agent_write_and_audit_guard`: deny direct agent storyboard updates; validate allowed settings in database; bind audit and inspection quotas to verified caller/project.
+- `0008_shared_limiter_explicit_private_permissions`: explicitly revoke inherited anon/authenticated access to both limiter tables. No new public bucket.
+- Paid request controls cover convert, cowriter, storyboard analysis/image/inspection and voice. Authenticated identity is verified through auth.getUser; guest identity uses HMAC of edge address, only when runtime edge metadata exists. Forwarded IP and client user IDs are ignored. Missing protection dependencies fail closed with 503.
+- Request bodies are byte-bounded with a 15-second read deadline; generation has bounded provider deadlines. Stream errors/truncation and missing completion retain prior completed output.
+- Storyboard sync and explicit import use the atomic RPC. Missing images and >80 frames fail visibly rather than silently discarding cloud content. Raw/local assets remain unchanged.
+- Optional Google-only UI, legacy password route redirect, checked sign-out, explicit project deletion confirmation, exact Contact / Support footer.
+- Security headers: nosniff, referrer policy, permissions policy, HTTPS HSTS, no-store for private/API pages; hash-based script CSP (report-only during development). Production CSP is not yet deployment-verified.
+
+## Verification executed
+- Regression suite: **54 passed, 1 opt-in integration test skipped** (`bun test src/lib/*.test.ts src/lib/mcp/*.test.ts`).
+- Live guest concurrency integration separately passed: **12 concurrent requests, 3 admitted (invalid-body HTTP 400), 9 HTTP 429**; random X-User-Id/X-Forwarded-For did not create separate buckets.
+- Live signed-in concurrency: **12 requests, 10 admitted (HTTP 400), 2 HTTP 429** using a temporary account.
+- Browser: signed-in save reached Synced v1; project read back through /projects and survived refresh; Google-only control, no password field; mobile 390px width showed no horizontal overflow; no page runtime errors.
+- Prior browser request checks: forged bearer 401, cross-origin 403, invalid voice and conversion 400; headers present.
+- Preview's latest automatic build passed. Focused lint is rerun after formatting fixes; the entire pre-existing codebase lint was not certified.
+- Dependency updates within declared ranges: cross-spawn, ws, source-map-js, fflate, DOMPurify, browserslist, baseline-browser-mapping, nanoid, lodash. Authoritative bun text lockfile retained. No dependency overrides used.
+
+## Remaining release blockers / limitations
+1. **High dependency advisories remain**: pinned Cloudflare tooling pulls sharp 0.34.5, undici 7.24.4 and a pinned ws; application Zod 3.25.76 needs a tested major-version upgrade. Compatible recursive updates cannot change excluded ranges. Do not call this dependency graph clean.
+2. **Production guest provenance and CSP**: confirm the deployed request preserves edge metadata and controlled cf-connecting-ip, HTTPS headers, hydration and OAuth. Without provenance guest generation returns 503 safely. No deployment or publish was performed.
+3. **Live multi-user/OAuth privacy matrix**: cross-user child-link rejection, private storage access denial, real OAuth issuer/client token shape, revocation/expiry and stale setting conflicts need a dedicated completed live run. Existing schema assertions are not substitutes.
+4. **Shared counter retention**: expires_at/index exist, but global counter pruning has not been implemented. Address event-driven bounded cleanup before sustained public traffic; no scheduled automation was added.
+5. **Cost ceiling**: per-IP/user limits reduce abuse but do not impose a global provider spending ceiling or prevent distributed-IP abuse. Guest generation intentionally remains available; the existing paid-endpoint scan findings are retained, not ignored or declared eliminated.
+6. **Deployment tooling**: generated MCP handler trusts forwarded host/protocol; verify the production proxy strips caller-spoofed forwarding headers before relying on discovery URLs.
+7. **External services**: end-to-end Google redirect, provider billing/failure cases, physical microphone tests and backup restoration remain unverified in this pass. Rotate the provider key previously pasted in chat.
+
+No irreversible deployment setting change, public bucket, RLS weakening, backup/analytics automation, or publishing was performed. Existing public stateless MCP utility definitions remain unchanged. No manual dashboard action is needed for migrations already applied; release requires closure of the above gates, not a publish click.

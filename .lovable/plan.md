@@ -12,11 +12,11 @@
 
 ## Phase 1 — Foundation (PostgreSQL Schema, Private Storage, Optional Auth & Cloud Autosave)
 
-**Status: COMPLETED & VERIFIED**
+**Status: Implemented; production audit verification incomplete (see SECURITY-AUDIT.md)**
 
 - [x] **Optional Auth & Profiles**
   - Public `/` workspace works signed-out with zero network calls to private user tables.
-  - Minimal optional sign-in entry point (`/auth`) supporting email/password, Google, and Lovable sign-in, plus `/reset-password` recovery flow and `/projects` profile editor.
+  - Minimal optional sign-in entry point (`/auth`) supporting Google only, with `/reset-password` safely redirecting to Google access and `/projects` profile editor.
   - Clean 4-step sign-out hygiene (cancel queries, clear cache, sign out, replace route).
 - [x] **PostgreSQL Schema & Migrations**
   - `drizzle/migrations/0000_scriptcraft_phase1_dubbing_mcp_schema.sql` — Core tables (`profiles`, `projects`, `script_versions`, `scenes`, `dialogue_lines`, `storyboards`, `storyboard_frames`, `storyboard_settings_history`, `assets`, plus prepared schema for subsequent phases), UUID PKs, FKs, timestamps, `set_updated_at()` triggers, indexes, and version columns.
@@ -62,3 +62,10 @@
 - [ ] Usage analytics & cost visibility.
 - [ ] Scheduled orphan asset cleanup job.
 - [ ] Automated backup verification & full security scan closure.
+
+## Production audit checkpoint — December 3, 2026
+- [x] Applied ownership/OAuth restriction and atomic-limiter/storyboard migrations 0005–0008.
+- [x] Google-only optional access, support footer, safe stream recovery and atomic storyboard import.
+- [x] 54 regression checks plus live guest/user concurrency and cloud save/refresh verification.
+- [ ] Remaining high dependencies, deployed edge/CSP/OAuth contract, full two-user privacy matrix and counter cleanup; release not approved.
+- [ ] Publish only after owner approval and closure of release blockers.

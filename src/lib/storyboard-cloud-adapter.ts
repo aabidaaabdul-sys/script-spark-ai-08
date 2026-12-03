@@ -25,11 +25,13 @@ export function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string; 
   }
   const mimeType = match[1] ?? "image/png";
   const b64 = match[2] ?? "";
-  if (dataUrl.length > 21_000_000 || !["image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw new Error("Unsupported or oversized image.");
+  if (dataUrl.length > 21_000_000 || !["image/png", "image/jpeg", "image/webp"].includes(mimeType))
+    throw new Error("Unsupported or oversized image.");
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  if (!imageBytesMatch(bytes, mimeType)) throw new Error("Image contents do not match the declared type.");
+  if (!imageBytesMatch(bytes, mimeType))
+    throw new Error("Image contents do not match the declared type.");
   const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
   return { blob: new Blob([bytes], { type: mimeType }), mimeType, ext };
 }
@@ -56,12 +58,16 @@ export async function syncStoryboardToCloud(opts: {
     quality: storyboard.quality || "cinematic",
   };
 
-  let { data: sb } = await supabase
+  if (storyboard.frames.length > 80)
+    throw new Error("Cloud storyboard limit is 80 frames. Your full browser copy is safe.");
+  const { data: existingStoryboard, error: readError } = await supabase
     .from("storyboards")
     .select("id, settings, settings_version")
     .eq("project_id", projectId)
     .maybeSingle();
 
+  if (readError) throw new Error("Could not check the cloud storyboard. Please retry.");
+  let sb = existingStoryboard;
   if (!sb) {
     const { data: created, error } = await supabase
       .from("storyboards")
@@ -89,7 +95,11 @@ export async function syncStoryboardToCloud(opts: {
         assetId = existingAsset;
       } else {
         const dataUrl = images[f.imageKey];
-        if (dataUrl && dataUrl.startsWith("data:image/")) {
+        if (!dataUrl || !dataUrl.startsWith("data:image/"))
+          throw new Error(
+            "A storyboard image is missing. Your browser copy is safe; cloud save was not completed.",
+          );
+        if (dataUrl.startsWith("data:image/")) {
           const { blob, mimeType, ext } = dataUrlToBlob(dataUrl);
           const safeKey = f.imageKey.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
           const uploaded = await uploadPrivateAssetWithRetry({
@@ -109,7 +119,11 @@ export async function syncStoryboardToCloud(opts: {
       }
     }
     const status =
-      f.status === "completed" || f.status === "failed" || f.status === "queued" || f.status === "processing" || f.status === "cancelled"
+      f.status === "completed" ||
+      f.status === "failed" ||
+      f.status === "queued" ||
+      f.status === "processing" ||
+      f.status === "cancelled"
         ? f.status
         : "idle";
     frameRows.push({
@@ -135,11 +149,17 @@ export async function syncStoryboardToCloud(opts: {
   }
 
   const { data: saved, error: saveError } = await supabase.rpc("save_storyboard_atomic", {
-    p_project_id: projectId, p_expected_version: sb.settings_version,
-    p_settings: nextSettings as unknown as NonNullable<Json>, p_frames: frameRows as unknown as NonNullable<Json>,
+    p_project_id: projectId,
+    p_expected_version: sb.settings_version,
+    p_settings: nextSettings as unknown as NonNullable<Json>,
+    p_frames: frameRows as unknown as NonNullable<Json>,
   });
-  if (saveError || !saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Storyboard could not be saved. Your browser copy is safe.");
-  if (saved["conflict"] === true) throw new Error("Storyboard changed elsewhere. Reload before saving; your browser copy is safe.");
+  if (saveError || !saved || typeof saved !== "object" || Array.isArray(saved))
+    throw new Error("Storyboard could not be saved. Your browser copy is safe.");
+  if (saved["conflict"] === true)
+    throw new Error(
+      "Storyboard changed elsewhere. Reload before saving; your browser copy is safe.",
+    );
   const savedVersion = typeof saved["version"] === "number" ? saved["version"] : null;
   if (savedVersion === null) throw new Error("Storyboard save was not confirmed.");
 

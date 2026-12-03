@@ -17,15 +17,17 @@ const MODES = [
 ] as const;
 type Mode = (typeof MODES)[number];
 
-const Body = z.object({
-  // Allow extremely large scripts (~2M chars ≈ ~300k+ words). Internally chunked.
-  script: z.string().min(1).max(2_000_000),
-  mode: z.enum(MODES).default("standard"),
-}).strict();
+const Body = z
+  .object({
+    // Allow extremely large scripts (~2M chars ≈ ~300k+ words). Internally chunked.
+    script: z.string().min(1).max(2_000_000),
+    mode: z.enum(MODES).default("standard"),
+  })
+  .strict();
 
 // Soft threshold: anything bigger is processed in smart chunks with shared context.
 const CHUNK_THRESHOLD = 18_000; // characters
-const CHUNK_TARGET = 12_000;    // target size per chunk
+const CHUNK_TARGET = 12_000; // target size per chunk
 const CHUNK_OVERLAP_TAIL = 1_400; // chars of prior chunk tail re-fed for continuity
 
 type Lang = "hinglish" | "hindi" | "urdu" | "english";
@@ -40,7 +42,9 @@ type Lang = "hinglish" | "hindi" | "urdu" | "english";
 function detectLanguage(text: string): Lang {
   const sample = text.slice(0, 4000);
   const devCount = (sample.match(/[\u0900-\u097F]/g) || []).length;
-  const arabicCount = (sample.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  const arabicCount = (
+    sample.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []
+  ).length;
   const latinLetters = (sample.match(/[A-Za-z]/g) || []).length;
   const totalScript = devCount + arabicCount + latinLetters || 1;
 
@@ -50,12 +54,49 @@ function detectLanguage(text: string): Lang {
   if (latinLetters > 0) {
     const lower = " " + sample.toLowerCase() + " ";
     const hindiRomanMarkers = [
-      " hai ", " hain ", " kya ", " nahi ", " nahin ", " mein ", " mujhe ",
-      " tum ", " tumhe ", " aap ", " kar ", " karna ", " raha ", " rahi ",
-      " gaya ", " gayi ", " bhai ", " yaar ", " kyun ", " kyu ", " kaisa ",
-      " kaise ", " accha ", " acha ", " bhi ", " phir ", " toh ", " woh ",
-      " yeh ", " ye ", " ladka ", " ladki ", " ghar ", " baat ", " kuch ",
-      " sab ", " ek ", " ko ", " se ", " ki ", " ka ", " ke ", " ho ",
+      " hai ",
+      " hain ",
+      " kya ",
+      " nahi ",
+      " nahin ",
+      " mein ",
+      " mujhe ",
+      " tum ",
+      " tumhe ",
+      " aap ",
+      " kar ",
+      " karna ",
+      " raha ",
+      " rahi ",
+      " gaya ",
+      " gayi ",
+      " bhai ",
+      " yaar ",
+      " kyun ",
+      " kyu ",
+      " kaisa ",
+      " kaise ",
+      " accha ",
+      " acha ",
+      " bhi ",
+      " phir ",
+      " toh ",
+      " woh ",
+      " yeh ",
+      " ye ",
+      " ladka ",
+      " ladki ",
+      " ghar ",
+      " baat ",
+      " kuch ",
+      " sab ",
+      " ek ",
+      " ko ",
+      " se ",
+      " ki ",
+      " ka ",
+      " ke ",
+      " ho ",
     ];
     let hits = 0;
     for (const m of hindiRomanMarkers) if (lower.includes(m)) hits++;
@@ -63,7 +104,6 @@ function detectLanguage(text: string): Lang {
   }
   return "english";
 }
-
 
 const SHARED_RULES = `
 ROLE
@@ -366,7 +406,8 @@ function smartChunk(text: string, target = CHUNK_TARGET): string[] {
   if (text.length <= CHUNK_THRESHOLD) return [text];
   const chunks: string[] = [];
   // Prefer splitting on screenplay scene boundaries first.
-  const sceneRegex = /(?=^\s*(?:INT\.|EXT\.|FADE IN:|FADE OUT\.|CUT TO:|SMASH CUT TO:|DISSOLVE TO:|MATCH CUT TO:|TITLE CARD:))/gm;
+  const sceneRegex =
+    /(?=^\s*(?:INT\.|EXT\.|FADE IN:|FADE OUT\.|CUT TO:|SMASH CUT TO:|DISSOLVE TO:|MATCH CUT TO:|TITLE CARD:))/gm;
   const sceneBlocks = text.split(sceneRegex).filter((b) => b.trim().length > 0);
   const blocks = sceneBlocks.length > 1 ? sceneBlocks : text.split(/\n{2,}/);
 
@@ -394,7 +435,11 @@ function smartChunk(text: string, target = CHUNK_TARGET): string[] {
   return chunks;
 }
 
-function emitSSE(controller: ReadableStreamDefaultController, encoder: TextEncoder, content: string) {
+function emitSSE(
+  controller: ReadableStreamDefaultController,
+  encoder: TextEncoder,
+  content: string,
+) {
   const payload = JSON.stringify({ choices: [{ delta: { content } }] });
   controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
 }
@@ -409,6 +454,7 @@ async function pipeUpstreamToClient(
   const decoder = new TextDecoder();
   let buffer = "";
   let acc = "";
+  let completed = false;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -421,12 +467,18 @@ async function pipeUpstreamToClient(
       if (!line.startsWith("data: ")) continue;
       const payload = line.slice(6).trim();
       const event = parseGenerationEvent(payload);
+      if (event.done) completed = true;
       if (event.delta) {
         acc += event.delta;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: event.delta } }] })}\n\n`));
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: event.delta } }] })}\n\n`,
+          ),
+        );
       }
     }
   }
+  if (!completed) throw new Error("Upstream stream interrupted");
   return acc;
 }
 
@@ -498,7 +550,12 @@ export const Route = createFileRoute("/api/convert")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/convert"].timeout)]) });
+        request = new Request(request, {
+          signal: AbortSignal.any([
+            request.signal,
+            AbortSignal.timeout(API_LIMITS["/api/convert"].timeout),
+          ]),
+        });
         const providers = getProviders();
         if (providers.length === 0) {
           return new Response(
@@ -575,7 +632,11 @@ export const Route = createFileRoute("/api/convert")({
                   signal: request.signal,
                 });
                 if ("errorMsg" in result) {
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`));
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`,
+                    ),
+                  );
                   controller.close();
                   return;
                 }
@@ -587,10 +648,20 @@ export const Route = createFileRoute("/api/convert")({
             } catch (e) {
               console.warn("[convert] stream interrupted");
               try {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`));
-              } catch {}
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ error: "Generation interrupted. Please retry." })}\n\n`,
+                  ),
+                );
+              } catch {
+                // The client may already have closed the stream.
+              }
             } finally {
-              try { controller.close(); } catch {}
+              try {
+                controller.close();
+              } catch {
+                // Closing an already cancelled stream is harmless.
+              }
             }
           },
           cancel() {

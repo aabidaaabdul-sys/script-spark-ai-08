@@ -1,18 +1,69 @@
 /** Browser-safe limits and bounded input helpers; no credentials or network I/O. */
 export const API_LIMITS = {
-  "/api/convert": { bytes: 12_100_000, guest: 6, user: 20, dailyGuest: 40, dailyUser: 200, timeout: 300_000 },
-  "/api/cowriter": { bytes: 1_500_000, guest: 10, user: 30, dailyGuest: 80, dailyUser: 300, timeout: 90_000 },
-  "/api/sb-analyze": { bytes: 500_000, guest: 10, user: 30, dailyGuest: 80, dailyUser: 300, timeout: 90_000 },
-  "/api/sb-image": { bytes: 18_100_000, guest: 3, user: 10, dailyGuest: 20, dailyUser: 100, timeout: 180_000 },
-  "/api/sb-inspect": { bytes: 13_100_000, guest: 8, user: 25, dailyGuest: 60, dailyUser: 200, timeout: 90_000 },
-  "/api/voice": { bytes: 400_000, guest: 4, user: 12, dailyGuest: 25, dailyUser: 100, timeout: 180_000 },
+  "/api/convert": {
+    bytes: 12_100_000,
+    guest: 6,
+    user: 20,
+    dailyGuest: 40,
+    dailyUser: 200,
+    timeout: 300_000,
+  },
+  "/api/cowriter": {
+    bytes: 1_500_000,
+    guest: 10,
+    user: 30,
+    dailyGuest: 80,
+    dailyUser: 300,
+    timeout: 90_000,
+  },
+  "/api/sb-analyze": {
+    bytes: 500_000,
+    guest: 10,
+    user: 30,
+    dailyGuest: 80,
+    dailyUser: 300,
+    timeout: 90_000,
+  },
+  "/api/sb-image": {
+    bytes: 18_100_000,
+    guest: 3,
+    user: 10,
+    dailyGuest: 20,
+    dailyUser: 100,
+    timeout: 180_000,
+  },
+  "/api/sb-inspect": {
+    bytes: 13_100_000,
+    guest: 8,
+    user: 25,
+    dailyGuest: 60,
+    dailyUser: 200,
+    timeout: 90_000,
+  },
+  "/api/voice": {
+    bytes: 400_000,
+    guest: 4,
+    user: 12,
+    dailyGuest: 25,
+    dailyUser: 100,
+    timeout: 180_000,
+  },
 } as const;
 
 export class RequestValidationError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
-export async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
+export async function readBoundedJson(
+  request: Request,
+  maxBytes: number,
+  bodyTimeoutMs = 15_000,
+): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
     throw new RequestValidationError(415, "Send a JSON request.");
   }
@@ -23,10 +74,23 @@ export async function readBoundedJson(request: Request, maxBytes: number): Promi
   if (!request.body) throw new RequestValidationError(400, "A JSON body is required.");
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let size = 0, text = "";
+  const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(bodyTimeoutMs)]);
+  let rejectDeadline: (reason: Error) => void = () => {};
+  const timedOut = new Promise<never>((_, reject) => {
+    rejectDeadline = reject;
+  });
+  const abort = () => {
+    void reader.cancel().catch(() => {});
+    rejectDeadline(new RequestValidationError(408, "Request body timed out. Please retry."));
+  };
+  deadline.addEventListener("abort", abort, { once: true });
+  let size = 0,
+    text = "";
   try {
+    if (deadline.aborted)
+      throw new RequestValidationError(408, "Request body timed out. Please retry.");
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await Promise.race([reader.read(), timedOut]);
       if (done) break;
       size += value.byteLength;
       if (size > maxBytes) {
@@ -40,7 +104,20 @@ export async function readBoundedJson(request: Request, maxBytes: number): Promi
   } catch (err) {
     if (err instanceof RequestValidationError) throw err;
     throw new RequestValidationError(400, "Invalid JSON request.");
-  } finally { reader.releaseLock(); }
+  } finally {
+    deadline.removeEventListener("abort", abort);
+    reader.releaseLock();
+  }
+}
+
+/** Only the edge-controlled address is accepted on a request carrying runtime edge metadata. */
+export function trustedGuestAddress(request: Request, development: boolean): string | null {
+  if (development) return "local-development";
+  const edgeMetadata = (request as Request & { cf?: unknown }).cf;
+  if (!edgeMetadata || typeof edgeMetadata !== "object") return null;
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || ip.length > 45 || !/^[0-9a-fA-F:.]+$/.test(ip)) return null;
+  return ip.toLowerCase();
 }
 
 export function originAllowed(request: Request): boolean {
@@ -51,13 +128,25 @@ export function originAllowed(request: Request): boolean {
 
 /** Validate magic bytes, not just the caller's file extension or MIME. */
 export function imageBytesMatch(bytes: Uint8Array, mime: string): boolean {
-  if (mime === "image/png") return [137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v);
+  if (mime === "image/png")
+    return [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
   if (mime === "image/jpeg") return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-  if (mime === "image/webp") return new TextDecoder().decode(bytes.slice(0,4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8,12)) === "WEBP";
+  if (mime === "image/webp")
+    return (
+      new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" &&
+      new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP"
+    );
   return false;
 }
 
 export function rateLimitResponse(retryAfter: number): Response {
-  return Response.json({ error: "Too many requests. Please wait and retry.", code: "rate_limited", retryable: true, retryAfter },
-    { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store" } });
+  return Response.json(
+    {
+      error: "Too many requests. Please wait and retry.",
+      code: "rate_limited",
+      retryable: true,
+      retryAfter,
+    },
+    { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store" } },
+  );
 }
