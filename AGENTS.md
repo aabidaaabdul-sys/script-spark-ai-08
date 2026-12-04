@@ -1,5 +1,7 @@
 # Architecture Decisions
 
+- **Shared document icons:** Declare favicon and touch-icon links in the root route head and keep their files at stable public-root paths; every page and legacy browser receives the same brand mark without changing leaf SEO metadata.
+
 - **Shared dialogue reference audio:** Persist per-line Voice Studio audio with full script fingerprint and deterministic dialogue/scene IDs in the existing local audio asset store; Dubbing Studio loads these references without modifying raw takes or guessing segments from full-script narration.
 
 - **Optional accounts with browser-only fallback:** Keep `/` public and usable via localStorage/IndexedDB without login; gate cloud project/grant management under `src/routes/_authenticated/` so signed-out creators face zero barriers.
