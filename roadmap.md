@@ -1,6 +1,6 @@
 # Roadmap
-- [ ] Restore the existing brand favicon in SVG, multi-size ICO, 32px PNG, and 180px Apple formats; verify document links, MIME types, and browser rendering.
-- [ ] Publish the verified favicon update with owner approval and verify icon URLs on scriptcraft.dev.
+- [x] Restore the existing brand favicon in SVG, multi-size ICO, 32px PNG, and 180px Apple formats; verified document links, MIME types, browser decoding, unchanged SEO metadata, and successful build.
+- [ ] Verify published icon URLs on scriptcraft.dev; owner-approved publication requested, but the live site still serves the previous version and returns 404 for icon files.
 - [x] Link Voice Studio line voiceovers to Dubbing Studio references; verified real generation, recorded-take preservation, playback, refresh recovery, mobile selector, and 15 passing regression tests
 - [x] Visual Storyboard (scene analysis, character/location bibles, prompt editor, queue, PDF/ZIP/contact sheet, saved in browser)
 - [x] Cinematic visual engine (quality modes, deeper analysis, inspection, auto-correction, versions, compare, PNG/JPG/WebP)
