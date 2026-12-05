@@ -22,6 +22,7 @@ import { Route as ApiSbAnalyzeRouteImport } from './routes/api/sb-analyze'
 import { Route as ApiSbImageRouteImport } from './routes/api/sb-image'
 import { Route as ApiSbInspectRouteImport } from './routes/api/sb-inspect'
 import { Route as ApiVoiceRouteImport } from './routes/api/voice'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 
 const IndexRoute = IndexRouteImport.update({
@@ -89,6 +90,11 @@ const ApiVoiceRoute = ApiVoiceRouteImport.update({
   path: '/api/voice',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   id: '/.lovable/oauth/consent',
   path: '/.lovable/oauth/consent',
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/api/sb-image': typeof ApiSbImageRoute
   '/api/sb-inspect': typeof ApiSbInspectRoute
   '/api/voice': typeof ApiVoiceRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
 }
 export interface FileRoutesByTo {
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/api/sb-image': typeof ApiSbImageRoute
   '/api/sb-inspect': typeof ApiSbInspectRoute
   '/api/voice': typeof ApiVoiceRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
 }
 export interface FileRoutesById {
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/api/sb-image': typeof ApiSbImageRoute
   '/api/sb-inspect': typeof ApiSbInspectRoute
   '/api/voice': typeof ApiVoiceRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
 }
 export interface FileRouteTypes {
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/api/sb-image'
     | '/api/sb-inspect'
     | '/api/voice'
+    | '/oauth/consent'
     | '/.lovable/oauth/consent'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/api/sb-image'
     | '/api/sb-inspect'
     | '/api/voice'
+    | '/oauth/consent'
     | '/.lovable/oauth/consent'
   id:
     | '__root__'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/api/sb-image'
     | '/api/sb-inspect'
     | '/api/voice'
+    | '/oauth/consent'
     | '/.lovable/oauth/consent'
   fileRoutesById: FileRoutesById
 }
@@ -204,6 +216,7 @@ export interface RootRouteChildren {
   ApiSbImageRoute: typeof ApiSbImageRoute
   ApiSbInspectRoute: typeof ApiSbInspectRoute
   ApiVoiceRoute: typeof ApiVoiceRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
 }
 
@@ -300,6 +313,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVoiceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/.lovable/oauth/consent': {
       id: '/.lovable/oauth/consent'
       path: '/.lovable/oauth/consent'
@@ -335,6 +355,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSbImageRoute: ApiSbImageRoute,
   ApiSbInspectRoute: ApiSbInspectRoute,
   ApiVoiceRoute: ApiVoiceRoute,
+  OauthConsentRoute: OauthConsentRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
 }
 export const routeTree = rootRouteImport
