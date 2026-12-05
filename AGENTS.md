@@ -1,4 +1,5 @@
 # Architecture Decisions
+- **Browser-stable script hashes:** Escape serialized null bytes and normalize script newlines before emitting HTML and CSP hashes; HTML parsing must not invalidate trusted startup scripts.
 
 - **Shared document icons:** Declare favicon and touch-icon links in the root route head and keep their files at stable public-root paths; every page and legacy browser receives the same brand mark without changing leaf SEO metadata.
 

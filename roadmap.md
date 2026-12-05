@@ -1,4 +1,7 @@
 # Roadmap
+- [ ] Fix the production homepage startup error; reproduce CSP failure, regression-test the repair, and verify without bypassing browser security.
+- [ ] Upgrade multilingual input detection, English screenplay generation, and original-language meaning while preserving existing tools and security.
+- [ ] Run real generation checks in nine language cases, regression tests, responsive checks, and document verification and release status.
 - [x] Restore the existing brand favicon in SVG, multi-size ICO, 32px PNG, and 180px Apple formats; verified document links, MIME types, browser decoding, unchanged SEO metadata, and successful build.
 - [x] Verify published icon URLs on scriptcraft.dev; all four return 200 with correct image MIME types and exact deployed bytes, decode in desktop/mobile Chromium, and have server-rendered document links; a separate live-homepage runtime error was observed and left outside this favicon-only scope.
 - [x] Link Voice Studio line voiceovers to Dubbing Studio references; verified real generation, recorded-take preservation, playback, refresh recovery, mobile selector, and 15 passing regression tests

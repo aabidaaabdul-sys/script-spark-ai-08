@@ -1,6 +1,7 @@
 import { createStart, createMiddleware } from "@tanstack/react-start";
 import { API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { checkGenerationAccess } from "@/lib/api-security.server";
+import { secureHtmlScripts } from "@/lib/html-script-security";
 
 const securityMiddleware = createMiddleware().server(async ({ request, pathname, next }) => {
   const started = Date.now();
@@ -25,13 +26,7 @@ const securityMiddleware = createMiddleware().server(async ({ request, pathname,
   if (pathname.startsWith("/api/") || pathname === "/projects" || pathname === "/auth" || pathname.includes("oauth") || pathname === "/mcp") headers.set("Cache-Control", "no-store");
   let body: BodyInit | null = response.body;
   if (headers.get("content-type")?.includes("text/html")) {
-    const html = await response.text();
-    const hashes: string[] = [];
-    for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-      if (!match[1]) continue;
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(match[1]));
-      hashes.push(`'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
-    }
+    const { html, hashes } = await secureHtmlScripts(await response.text());
     const cloudUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
     const cloudOrigin = cloudUrl ? new URL(cloudUrl).origin : "";
     const websocketOrigin = cloudOrigin.replace(/^https:/,"wss:");

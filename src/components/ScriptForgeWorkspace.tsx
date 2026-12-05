@@ -1,4 +1,8 @@
 import { parseGenerationEvent } from "@/lib/generation-event";
+import { parseMultilingualEvent } from "@/lib/multilingual-stream";
+import { INPUT_LANGUAGES, LANGUAGE_STORAGE_KEY, restoreLanguage, languageLabel, isRtlLanguage, type ScriptLanguage } from "@/lib/script-language";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -106,21 +110,19 @@ type Stage =
   | { kind: "done" }
   | { kind: "error"; message: string };
 
-type Lang = "hinglish" | "hindi" | "urdu" | "english";
-
-const LANG_META: Record<Lang, { label: string; mode: string; rtl: boolean; font?: string }> = {
-  hinglish: { label: "Hinglish Meaning", mode: "hinglish", rtl: false },
-  hindi: { label: "Hindi Meaning", mode: "hindi", rtl: false, font: '"Noto Sans Devanagari", "Mangal", system-ui, sans-serif' },
-  urdu: { label: "Urdu Meaning", mode: "urdu", rtl: true, font: '"Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Noto Naskh Arabic", serif' },
-  english: { label: "English Meaning", mode: "english_meaning", rtl: false },
-};
-
 export function ScriptForgeWorkspace() {
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const [hinglish, setHinglish] = useState("");
   const [hinglishBusy, setHinglishBusy] = useState(false);
-  const [detectedLang, setDetectedLang] = useState<Lang>("hinglish");
+  const [detectedLang, setDetectedLang] = useState("unknown");
+  const [languageInfo, setLanguageInfo] = useState<ScriptLanguage | null>(null);
+  const [inputLanguage, setInputLanguage] = useState("auto");
+  const [customLanguage, setCustomLanguage] = useState("");
+  const [languageNotice, setLanguageNotice] = useState("");
+  const [meaningError, setMeaningError] = useState("");
+  const meaningRtl = languageInfo?.rtl ?? isRtlLanguage(detectedLang);
+  const originalLanguage = languageInfo?.originalLanguage ?? languageLabel(detectedLang);
   const [mode, setMode] = useState<Mode>("standard");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [copied, setCopied] = useState(false);
@@ -141,6 +143,10 @@ export function ScriptForgeWorkspace() {
       setInput(draft.originalScript);
       setOutput(draft.englishScript);
       setHinglish(draft.meaningScript);
+      const savedLanguage = restoreLanguage(localStorage);
+      if (savedLanguage) { setLanguageInfo(savedLanguage); setDetectedLang(savedLanguage.originalLanguage.toLowerCase()); }
+      setInputLanguage(localStorage.getItem("scriptforge.inputLanguage.v1") ?? "auto");
+      setCustomLanguage(localStorage.getItem("scriptforge.customLanguage.v1") ?? "");
       const validMode = MODES.find((x) => x.id === draft.mode)?.id;
       if (validMode) setMode(validMode);
     } catch { toast.error("Browser storage is unavailable. Keep a downloaded copy of your script."); }
@@ -153,10 +159,13 @@ export function ScriptForgeWorkspace() {
         writeWorkspaceDraft(localStorage, { originalScript: input, englishScript: output, meaningScript: hinglish, mode }, stage.kind === "thinking" || stage.kind === "streaming" || hinglishBusy);
         localStorage.setItem(STORAGE_KEY, input);
         localStorage.setItem(MODE_KEY, mode);
+        localStorage.setItem("scriptforge.inputLanguage.v1", inputLanguage);
+        localStorage.setItem("scriptforge.customLanguage.v1", customLanguage);
+        if (!hinglishBusy && stage.kind !== "thinking" && stage.kind !== "streaming" && languageInfo) localStorage.setItem(LANGUAGE_STORAGE_KEY, JSON.stringify(languageInfo));
       } catch { toast.error("Could not save in this browser. Download a copy before closing this page."); }
     }, 400);
     return () => clearTimeout(t);
-  }, [draftLoaded, input, output, hinglish, mode, stage.kind, hinglishBusy]);
+  }, [draftLoaded, input, output, hinglish, mode, stage.kind, hinglishBusy, inputLanguage, customLanguage, languageInfo]);
 
   // Elapsed timer
   useEffect(() => {
@@ -172,13 +181,15 @@ export function ScriptForgeWorkspace() {
   const outWords = useMemo(() => wordCount(output), [output]);
   const inChars = input.length;
 
-  const translateToHinglish = useCallback(
-    async (englishScript: string, translationMode: string) => {
+  const regenerateMeaning = useCallback(
+    async (englishScript: string, targetLanguage: string) => {
       if (!englishScript.trim()) return;
+      if (targetLanguage === "unknown") { setMeaningError("Select the original language to regenerate its meaning."); return; }
+      setMeaningError("");
       hinglishAbortRef.current?.abort();
       const ctrl = new AbortController();
       hinglishAbortRef.current = ctrl;
-      const previousMeaning = readWorkspaceDraft(localStorage).meaningScript;
+      const previousMeaning = hinglish;
       let completed = false;
       setHinglish("");
       setHinglishBusy(true);
@@ -203,7 +214,7 @@ export function ScriptForgeWorkspace() {
           method: "POST",
           signal: ctrl.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ script: englishScript, mode: translationMode }),
+          body: JSON.stringify({ script: englishScript, output: "meaning", inputLanguage: languageLabel(targetLanguage) }),
         });
         if (!res.ok || !res.body) {
           throw new Error("Translation could not finish");
@@ -233,6 +244,7 @@ export function ScriptForgeWorkspace() {
         completed = true;
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== "AbortError") {
+          setMeaningError("Meaning could not be regenerated for the edited screenplay. The previous meaning is shown below and may be out of date.");
           toast.error("Meaning translation could not finish. Your previous version is safe.");
         }
       } finally {
@@ -241,7 +253,7 @@ export function ScriptForgeWorkspace() {
         setHinglishBusy(false);
       }
     },
-    [],
+    [hinglish],
   );
 
   const handleCoWriterUpdate = useCallback(
@@ -255,10 +267,10 @@ export function ScriptForgeWorkspace() {
         }
         return next;
       });
-      if (next.trim()) translateToHinglish(next, LANG_META[detectedLang].mode);
+      if (next.trim()) regenerateMeaning(next, detectedLang);
       else setHinglish("");
     },
-    [detectedLang, translateToHinglish],
+    [detectedLang, regenerateMeaning],
   );
 
   const handleUndo = useCallback(() => {
@@ -266,132 +278,88 @@ export function ScriptForgeWorkspace() {
       if (h.length === 0) return h;
       const prev = h[h.length - 1];
       setOutput(prev);
-      if (prev.trim()) translateToHinglish(prev, LANG_META[detectedLang].mode);
+      if (prev.trim()) regenerateMeaning(prev, detectedLang);
       else setHinglish("");
       toast.success("Reverted to previous version");
       return h.slice(0, -1);
     });
-  }, [detectedLang, translateToHinglish]);
+  }, [detectedLang, regenerateMeaning]);
 
   const handleConvert = useCallback(async () => {
-    if (!input.trim()) {
-      toast.error("Paste or type your rough script first.");
-      return;
-    }
-    abortRef.current?.abort();
-    hinglishAbortRef.current?.abort();
+    if (stage.kind === "thinking" || stage.kind === "streaming" || hinglishBusy) return;
+    if (!input.trim()) { toast.error("Paste or type your rough script first."); return; }
+    const selectedLanguage = inputLanguage === "Other" ? customLanguage.trim() : inputLanguage;
+    if (!selectedLanguage) { toast.error("Enter your original language."); return; }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const previousOutput = output;
     const previousMeaning = hinglish;
     let completed = false;
-    let stopStream = () => {};
+    setLanguageNotice("");
+    setMeaningError("");
     setOutput("");
     setHinglish("");
-    setHistory([]);
     startedAtRef.current = Date.now();
     setElapsed(0);
     setStage({ kind: "thinking" });
-    // Smoothly bring output into view on small screens
-    setTimeout(() => {
-      outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-
+    let finalResult: { screenplay: string; meaning: string; language: ScriptLanguage } | null = null;
+    let sawDone = false;
     try {
       const res = await generationFetch("/api/convert", {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ script: input, mode }),
+        method: "POST", signal: ctrl.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ script: input, mode, output: "paired", inputLanguage: selectedLanguage }),
       });
       if (!res.ok || !res.body) {
-        let msg = "Conversion failed.";
-        try {
-          const j = await res.json();
-          if (j?.error) msg = j.error;
-        } catch {}
-        setStage({ kind: "error", message: msg });
-        toast.error(msg);
-        return;
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Conversion could not finish.");
       }
-
-      const headerLang = (res.headers.get("X-Lang") || "hinglish").toLowerCase();
-      const lang: Lang =
-        headerLang === "hindi" || headerLang === "urdu" || headerLang === "english"
-          ? (headerLang as Lang)
-          : "hinglish";
-      setDetectedLang(lang);
-      const totalChunks = Math.max(1, parseInt(res.headers.get("X-Chunks") || "1", 10) || 1);
-
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let streamDone = false;
-      let acc = "";
-
-      // rAF-throttled UI updates so very large outputs don't block the main thread.
-      let pending = "";
-      let rafId: number | null = null;
-      const flush = () => {
-        rafId = null;
-        if (!pending) return;
-        acc += pending;
-        pending = "";
-        setOutput(acc);
-        setStage({ kind: "streaming", chars: acc.length });
-      };
-      const schedule = (s: string) => {
-        pending += s;
-        if (rafId == null) rafId = requestAnimationFrame(flush);
-      };
-      stopStream = () => { if (rafId != null) cancelAnimationFrame(rafId); pending = ""; };
-
       while (true) {
-        if (ctrl.signal.aborted) throw new Error("Generation cancelled");
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         let nl: number;
         while ((nl = buffer.indexOf("\n")) !== -1) {
-          let line = buffer.slice(0, nl);
+          const line = buffer.slice(0, nl).replace(/\r$/, "");
           buffer = buffer.slice(nl + 1);
-          if (line.endsWith("\r")) line = line.slice(0, -1);
           if (!line.startsWith("data: ")) continue;
-          const payload = line.slice(6).trim();
-          const event = parseGenerationEvent(payload);
-          if (event.done) streamDone = true;
-          if (event.delta) schedule(event.delta);
+          const event = parseMultilingualEvent(line.slice(6).trim());
+          if (event.type === "error") {
+            if (event.language) setLanguageNotice("Language detection is uncertain. Select your input language and generate again.");
+            throw new Error(event.message);
+          }
+          if (event.type === "preview") {
+            if (event.screenplay !== undefined) setOutput(event.screenplay);
+            if (event.meaning !== undefined) setHinglish(event.meaning);
+            setStage({ kind: "streaming", chars: (event.screenplay?.length ?? 0) + (event.meaning?.length ?? 0) });
+          }
+          if (event.type === "result") finalResult = event;
+          if (event.type === "warning") setLanguageNotice(event.message);
+          if (event.type === "done") sawDone = true;
         }
       }
-      if (rafId != null) cancelAnimationFrame(rafId);
-      flush();
-      void totalChunks;
-
-      if (!streamDone || ctrl.signal.aborted) throw new Error("Generation interrupted");
+      if (!sawDone || !finalResult || ctrl.signal.aborted) throw new Error("Generation interrupted. Both previous outputs have been preserved.");
+      setOutput(finalResult.screenplay);
+      setHinglish(finalResult.meaning);
+      setLanguageInfo(finalResult.language);
+      setDetectedLang(finalResult.language.originalLanguage.toLowerCase());
+      setHistory([]);
       completed = true;
       setStage({ kind: "done" });
-      toast.success(
-        `Done in ${((Date.now() - startedAtRef.current) / 1000).toFixed(1)}s`,
-      );
-      // Auto-generate meaning version in the user's original input language
-      if (acc.trim()) {
-        translateToHinglish(acc, LANG_META[lang].mode);
+      toast.success(`Screenplay and original-language meaning completed in ${((Date.now() - startedAtRef.current) / 1000).toFixed(1)}s`);
+    } catch (err) {
+      if (ctrl.signal.aborted) setStage({ kind: "idle" });
+      else {
+        const message = err instanceof Error ? err.message : "Conversion failed. Please retry.";
+        setStage({ kind: "error", message });
+        toast.error(message);
       }
-    } catch (err: unknown) {
-      if ((err as { name?: string })?.name === "AbortError") {
-        setStage({ kind: "idle" });
-        return;
-      }
-      console.error(err);
-      const msg = "Conversion error. Please retry.";
-      setStage({ kind: "error", message: msg });
-      toast.error(msg);
-    }
-    finally {
-      stopStream();
+    } finally {
       if (!completed) { setOutput(previousOutput); setHinglish(previousMeaning); }
     }
-  }, [input, mode, output, hinglish, translateToHinglish]);
+  }, [input, mode, output, hinglish, inputLanguage, customLanguage, stage.kind, hinglishBusy]);
 
   const cancelConvert = useCallback(() => {
     abortRef.current?.abort();
@@ -417,7 +385,7 @@ export function ScriptForgeWorkspace() {
     try {
       await navigator.clipboard.writeText(hinglish);
       setCopiedHi(true);
-      toast.success("Hinglish copied");
+      toast.success("Original-language meaning copied");
       setTimeout(() => setCopiedHi(false), 1500);
     } catch {
       toast.error("Copy failed");
@@ -441,10 +409,10 @@ export function ScriptForgeWorkspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `scriptforge-${mode}-hinglish.txt`;
+    a.download = `scriptforge-${mode}-${detectedLang}-meaning.txt`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [hinglish, mode]);
+  }, [hinglish, mode, detectedLang]);
 
   // Shortcuts
   useEffect(() => {
@@ -484,6 +452,8 @@ export function ScriptForgeWorkspace() {
       setInput(snap.originalScript);
       setOutput(snap.englishScript);
       setHinglish(snap.meaningScript);
+      setDetectedLang(snap.language.toLowerCase());
+      setLanguageInfo(null);
       const validMode = MODES.find((m) => m.id === snap.mode)?.id;
       if (validMode) setMode(validMode);
       toast.success(`Loaded cloud version v${snap.version}.`);
@@ -530,7 +500,7 @@ export function ScriptForgeWorkspace() {
               ScriptForge
             </h1>
             <p className="mt-1.5 text-xs text-muted-foreground sm:text-sm">
-              Rough Hinglish → professional movie screenplay. Industry format. Instantly.
+              Your story, in any language → cinematic English screenplay.
             </p>
           </div>
         </div>
@@ -742,7 +712,7 @@ export function ScriptForgeWorkspace() {
           <PanelHeader
             eyebrow="Box 1 · Input"
             title="Rough Script Input"
-            sub="Hinglish · broken English · raw notes — paste anything"
+            sub="Write in any language. We'll transform it into English."
             right={
               <div className="flex items-center gap-2">
                 <span className="text-[11px] tabular-nums text-muted-foreground">
@@ -753,6 +723,7 @@ export function ScriptForgeWorkspace() {
                     size="sm"
                     variant="ghost"
                     className="h-7 px-2 text-xs"
+                    disabled={isBusy || hinglishBusy}
                     onClick={() => {
                       setInput("");
                       setOutput("");
@@ -766,13 +737,25 @@ export function ScriptForgeWorkspace() {
               </div>
             }
           />
+          <div className="mb-3 space-y-2">
+            <Select value={inputLanguage} onValueChange={setInputLanguage} disabled={isBusy}>
+              <SelectTrigger aria-label="Input Language" className="w-full text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Input Language: Auto Detect</SelectItem>
+                {INPUT_LANGUAGES.map((language) => <SelectItem key={language} value={language}>{language}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {inputLanguage === "Other" && <Input aria-label="Original language name" value={customLanguage} onChange={(event) => setCustomLanguage(event.target.value)} maxLength={80} placeholder="Original language name" disabled={isBusy} />}
+            {languageNotice && <p role="status" className="break-words text-xs text-muted-foreground">{languageNotice}</p>}
+          </div>
           <Textarea
+            aria-label="Rough Script Input"
+            dir="auto"
             value={input}
+            disabled={isBusy}
+            maxLength={2_000_000}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Yahaan paste karo apna rough script ya idea...
-
-Example:
-"Aaj main aapko ek aisi story bataunga jo aapki life change kar degi. Ye kahani hai ek ladke ki jo bilkul zero se start kiya tha..."`}
+            placeholder="Paste your story, rough script, dialogue, or scene ideas here. Any language is supported."
             className="h-[clamp(320px,55vh,760px)] resize-none border-0 bg-transparent px-0 text-[14.5px] leading-relaxed shadow-none focus-visible:ring-0 sm:text-[15.5px]"
             spellCheck={false}
             autoComplete="off"
@@ -807,8 +790,8 @@ Example:
         <Glass accent>
           <PanelHeader
             eyebrow={`Box 2 · ${MODES.find((m) => m.id === mode)?.label}`}
-            title="Professional English Script"
-            sub="Industry format · simple English · meaning preserved"
+            title="Professional English Screenplay"
+            sub="Your story transformed into cinematic English screenplay format."
             right={
               <div className="flex items-center gap-2">
                 <span className="text-[11px] tabular-nums text-muted-foreground">
@@ -846,7 +829,7 @@ Example:
             }
           />
           {output ? (
-            <pre className="h-[clamp(320px,55vh,760px)] overflow-auto whitespace-pre-wrap px-0 font-mono text-[13px] leading-[1.6] sm:text-[13.5px]">
+            <pre aria-label="Professional English Screenplay" lang="en" dir="ltr" className="h-[clamp(320px,55vh,760px)] overflow-auto whitespace-pre-wrap break-words px-0 font-mono text-[13px] leading-[1.6] sm:text-[13.5px]">
               {output}
               {isBusy && (
                 <span className="ml-0.5 inline-block h-4 w-1.5 -translate-y-0.5 animate-pulse bg-primary align-middle" />
@@ -872,17 +855,9 @@ Example:
         {/* Meaning Version (auto-language) */}
         <Glass>
           <PanelHeader
-            eyebrow={`Box 3 · ${LANG_META[detectedLang].label}`}
-            title={`${LANG_META[detectedLang].label} Version`}
-            sub={
-              detectedLang === "urdu"
-                ? "Same screenplay · natural Urdu · right-to-left"
-                : detectedLang === "hindi"
-                  ? "Same screenplay · clean Devanagari Hindi · easy to read"
-                  : detectedLang === "english"
-                    ? "Same screenplay · simple plain English · easy to read"
-                    : "Same screenplay · natural Roman Hindi · easy to understand"
-            }
+            eyebrow={`Box 3 · Original Language: ${originalLanguage}${languageInfo?.mixed ? " · Mixed" : ""}`}
+            title="Original Language Meaning"
+            sub="Understand your screenplay in the same language you originally wrote in."
             right={
               <div className="flex items-center gap-2">
                 <span className="text-[11px] tabular-nums text-muted-foreground">
@@ -919,26 +894,13 @@ Example:
               </div>
             }
           />
+          {meaningError && <p role="alert" className="mb-3 break-words text-xs text-destructive">{meaningError}</p>}
           {hinglish ? (
             <pre
-              dir={LANG_META[detectedLang].rtl ? "rtl" : "ltr"}
-              lang={
-                detectedLang === "hindi"
-                  ? "hi"
-                  : detectedLang === "urdu"
-                    ? "ur"
-                    : "en"
-              }
-              className={`h-[clamp(320px,55vh,760px)] overflow-auto whitespace-pre-wrap px-0 ${
-                detectedLang === "hindi" || detectedLang === "urdu"
-                  ? "text-[15px] leading-[1.85] sm:text-[16px]"
-                  : "font-mono text-[13px] leading-[1.6] sm:text-[13.5px]"
-              } ${LANG_META[detectedLang].rtl ? "text-right" : ""}`}
-              style={
-                LANG_META[detectedLang].font
-                  ? { fontFamily: LANG_META[detectedLang].font }
-                  : undefined
-              }
+              aria-label="Original Language Meaning"
+              dir={meaningRtl ? "rtl" : "ltr"}
+              lang={languageInfo?.code}
+              className={`h-[clamp(320px,55vh,760px)] overflow-auto whitespace-pre-wrap break-words px-0 font-sans text-[15px] leading-[1.85] ${meaningRtl ? "text-right" : ""}`}
             >
               {hinglish}
               {hinglishBusy && (
@@ -957,11 +919,11 @@ Example:
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {hinglishBusy
-                    ? `Translating to natural ${LANG_META[detectedLang].label.replace(" Meaning", "")}…`
+                    ? `Generating meaning in ${originalLanguage}…`
                     : "Meaning version will appear here automatically — in the same language you wrote your script."}
                 </p>
                 <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">
-                  Auto-detects Hinglish · Hindi · Urdu · English
+                  Original language · natural meaning · cultural context
                 </p>
               </div>
             </div>
@@ -1098,15 +1060,15 @@ function PanelHeader({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="mb-3 flex items-start justify-between gap-3">
-      <div className="min-w-0">
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-48">
         <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/80">
           {eyebrow}
         </div>
-        <h3 className="mt-1 truncate font-display text-base sm:text-lg">
+        <h3 className="mt-1 break-words font-display text-base sm:text-lg">
           {title}
         </h3>
-        <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+        <p className="mt-0.5 break-words text-[11.5px] text-muted-foreground">
           {sub}
         </p>
       </div>
