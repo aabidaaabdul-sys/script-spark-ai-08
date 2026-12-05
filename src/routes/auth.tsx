@@ -2,56 +2,134 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { lovable } from "@/integrations/lovable";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
 import { useAuth } from "@/hooks/useAuth";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 
 const PENDING_NEXT_KEY = "scriptforge.oauth.next";
+
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s["next"]) }),
-  head: () => ({ meta: [
-    { title: "Google Sign In — ScriptForge" },
-    { name: "description", content: "Optional Google sign-in for private cloud projects and authorized agent access." },
-    { property: "og:title", content: "Google Sign In — ScriptForge" },
-    { property: "og:description", content: "Connect your Google account to save private projects." },
-    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
-  ] }),
+  head: () => ({
+    meta: [
+      { title: "Google Sign In — ScriptForge" },
+      { name: "description", content: "Optional Google sign-in for private cloud projects and authorized agent access." },
+      { property: "og:title", content: "Google Sign In — ScriptForge" },
+      { property: "og:description", content: "Connect your Google account to save private projects." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: AuthPage,
 });
+
 function AuthPage() {
   const { next } = Route.useSearch();
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cloudConfigured = isSupabaseConfigured();
+
+  // Detect OAuth PKCE callback (?code=...) or OAuth error returned in query/hash
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const oauthErr =
+      searchParams.get("error_description") ||
+      hashParams.get("error_description") ||
+      searchParams.get("error") ||
+      hashParams.get("error");
+    if (oauthErr) {
+      setError(oauthErr);
+      setBusy(false);
+      return;
+    }
+    if (searchParams.has("code")) {
+      setBusy(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (loading || !user) return;
     let stored: string | null = null;
-    try { stored = sessionStorage.getItem(PENDING_NEXT_KEY); sessionStorage.removeItem(PENDING_NEXT_KEY); } catch {}
+    try {
+      stored = sessionStorage.getItem(PENDING_NEXT_KEY);
+      sessionStorage.removeItem(PENDING_NEXT_KEY);
+    } catch {
+      /* ignore */
+    }
     const dest = next !== "/" ? next : oauthReturnPath(stored ?? "/projects");
     void navigate({ to: dest as never, replace: true });
   }, [loading, navigate, next, user]);
+
   async function signIn() {
-    setBusy(true); setError(null);
+    if (!cloudConfigured) {
+      setError("Cloud sign-in is not configured in this environment. You can continue using the studio locally.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
-      sessionStorage.setItem(PENDING_NEXT_KEY, next === "/" ? "/projects" : next);
-      const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: `${window.location.origin}/auth` });
-      if (result.error) throw result.error;
-      if (!result.redirected) setBusy(false);
+      try {
+        sessionStorage.setItem(PENDING_NEXT_KEY, next === "/" ? "/projects" : next);
+      } catch {
+        /* ignore */
+      }
+      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth`,
+        },
+      });
+      if (oauthError) throw oauthError;
+      if (!data?.url) setBusy(false);
     } catch {
-      setError("Google sign-in could not finish. Please retry."); setBusy(false);
+      setError("Google sign-in could not finish. Please retry.");
+      setBusy(false);
     }
   }
-  return <main className="flex min-h-screen items-center justify-center bg-spotlight px-4 py-10">
-    <div className="w-full max-w-md space-y-5 rounded-lg border border-border/60 bg-card/90 p-6 shadow-elevated">
-      <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />Back to studio</Link>
-      <h1 className="font-display text-2xl font-semibold text-foreground">Sign in to ScriptForge</h1>
-      <p className="text-sm text-muted-foreground">Your browser drafts stay on this device until you choose to save them to your account.</p>
-      <Button variant="outline" disabled={busy || loading} onClick={signIn} className="google-sign-in w-full gap-2.5">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>}
-        Continue with Google
-      </Button>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    </div>
-  </main>;
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-spotlight px-4 py-10">
+      <div className="w-full max-w-md space-y-5 rounded-lg border border-border/60 bg-card/90 p-6 shadow-elevated">
+        <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to studio
+        </Link>
+        <h1 className="font-display text-2xl font-semibold text-foreground">Sign in to ScriptForge</h1>
+        <p className="text-sm text-muted-foreground">
+          Your browser drafts stay on this device until you choose to save them to your account.
+        </p>
+        <Button
+          variant="outline"
+          disabled={busy || loading || !cloudConfigured}
+          onClick={signIn}
+          className="google-sign-in w-full gap-2.5"
+        >
+          {busy ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+            </svg>
+          )}
+          Continue with Google
+        </Button>
+        {!cloudConfigured && (
+          <p className="text-xs text-muted-foreground">
+            Cloud accounts are not configured in this environment. The local studio works without signing in.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    </main>
+  );
 }

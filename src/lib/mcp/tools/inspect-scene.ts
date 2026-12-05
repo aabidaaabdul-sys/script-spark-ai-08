@@ -1,10 +1,8 @@
 import { defineTool, ToolError } from "@lovable.dev/mcp-js";
-import { GatewayError, generateResponse } from "@lovable.dev/ai-gateway";
 import { z } from "zod";
 import { MAX_INSPECT_IMAGE_CHARS, validateInspectReport } from "@/lib/storyboard-inspection";
+import { getOpenAIApiKey, getOpenAIModel } from "@/lib/openai.server";
 import { enforceRateLimit, logMcpAudit, requireCaller, requireProjectGrant } from "../guards";
-
-const INSPECT_MODEL = "openai/gpt-6.1-sol" as const;
 const CHECKS = [
   "Character count", "Character identity & clothing", "Character positions", "Objects & props",
   "Location & environment", "Time of day & lighting", "Composition & camera shot", "Anatomy & faces",
@@ -104,15 +102,28 @@ export default defineTool({
       throw new ToolError("Encoded frame image exceeds maximum inspection size.");
     }
 
+    const apiKey = getOpenAIApiKey();
+    if (!apiKey) {
+      throw new ToolError("Scene inspection provider is not configured.");
+    }
+    const inspectModel = getOpenAIModel("OPENAI_INSPECT_MODEL", "gpt-4o-mini");
+
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 24_000);
     const onAbort = () => ctrl.abort();
     ctx.signal.addEventListener("abort", onAbort, { once: true });
 
     try {
-      const response = await generateResponse(
-        {
-          model: INSPECT_MODEL,
+      const upstream = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: inspectModel,
+          store: false,
           instructions: SYSTEM_PROMPT,
           text: {
             format: {
@@ -134,9 +145,15 @@ export default defineTool({
               ],
             },
           ],
-        },
-        { signal: ctrl.signal },
-      );
+        }),
+      });
+      if (!upstream.ok) {
+        await upstream.text().catch(() => "");
+        throw new ToolError(`Inspection provider error (${upstream.status}).`);
+      }
+      const response = (await upstream.json()) as {
+        output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+      };
       let rawContent = "";
       for (const item of response.output ?? []) {
         if (item.type === "message") {
@@ -152,7 +169,7 @@ export default defineTool({
         issues: parsed["issues"],
         correction: typeof parsed["correction"] === "string" ? parsed["correction"] : "",
         fixType: parsed["fixType"],
-        model: INSPECT_MODEL,
+        model: inspectModel,
         at: Date.now(),
       });
       if (!validated.ok) throw new ToolError(`Inspection returned an invalid report: ${validated.failure.message}`);
@@ -184,9 +201,6 @@ export default defineTool({
       };
     } catch (err) {
       if (err instanceof ToolError) throw err;
-      if (err instanceof GatewayError) {
-        throw new ToolError(`Inspection provider error (${err.code}): ${err.message}`);
-      }
       throw new ToolError(err instanceof Error ? `Inspection failed: ${err.message}` : "Inspection failed.");
     } finally {
       clearTimeout(timer);

@@ -14,8 +14,29 @@ import proposeStoryboardChangesTool from "./tools/propose-storyboard-changes";
 import updateStoryboardSettingsTool from "./tools/update-storyboard-settings";
 import inspectSceneTool from "./tools/inspect-scene";
 
-// Vite inlines the stable Supabase project ref at build time for RFC 8414 issuer verification.
-const projectRef = import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "project-ref-unset";
+// Derive the Supabase project ref for RFC 8414 OAuth issuer verification.
+function resolveProjectRef(): string {
+  const direct = (
+    import.meta.env["VITE_SUPABASE_PROJECT_ID"] ??
+    (typeof process !== "undefined" ? process.env["SUPABASE_PROJECT_ID"] : undefined)
+  )?.trim();
+  if (direct) return direct;
+  const rawUrl = (
+    import.meta.env["VITE_SUPABASE_URL"] ??
+    (typeof process !== "undefined" ? process.env["SUPABASE_URL"] : undefined)
+  )?.trim();
+  if (rawUrl) {
+    try {
+      const host = new URL(rawUrl).hostname;
+      if (host.endsWith(".supabase.co")) return host.split(".")[0]!;
+    } catch {
+      /* ignore invalid url */
+    }
+  }
+  return "gxmpbmxddvdxjwtdfrxv";
+}
+
+const projectRef = resolveProjectRef();
 
 export default defineMcp({
   name: "scriptcraft-ai",

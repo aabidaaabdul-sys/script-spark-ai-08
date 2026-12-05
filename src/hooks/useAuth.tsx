@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { User } from "@supabase/supabase-js";
 import { useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 
 export type UserProfile = {
   id: string;
@@ -34,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const loadProfile = useCallback(async (uid: string) => {
+    if (!isSupabaseConfigured()) return;
     const { data } = await supabase
       .from("profiles")
       .select("id, display_name, avatar_url")
@@ -48,6 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, user]);
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      setUser(null);
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
     let active = true;
     // Re-validate session against auth server on mount
     supabase.auth

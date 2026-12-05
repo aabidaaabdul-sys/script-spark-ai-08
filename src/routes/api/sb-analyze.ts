@@ -2,6 +2,7 @@ import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/reque
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { SHOT_TYPES } from "@/lib/storyboard-types";
+import { getOpenAIApiKey, getOpenAIModel, isOpenAIReasoningModel } from "@/lib/openai.server";
 
 /**
  * Script analysis for a batch of parsed scenes. Receives the current Character /
@@ -76,8 +77,8 @@ export const Route = createFileRoute("/api/sb-analyze")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-analyze"].timeout)]) });
-        const key = process.env["LOVABLE_API_KEY"];
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-analyze"].timeout)]);
+        const key = getOpenAIApiKey();
         if (!key) return json({ error: "Analysis service is not configured." }, 500);
         let body: z.infer<typeof Body>;
         try {
@@ -91,32 +92,36 @@ export const Route = createFileRoute("/api/sb-analyze")({
           existingLocationBible: body.locations,
           scenes: body.scenes,
         };
+        const model = getOpenAIModel("OPENAI_ANALYZE_MODEL", "gpt-4o-mini");
+        const payload: Record<string, unknown> = {
+          model,
+          store: false,
+          stream: true,
+          instructions: SYSTEM,
+          input: `Analyze these scenes and return json:\n${JSON.stringify(input)}`,
+          text: { format: { type: "json_object" } },
+        };
+        if (isOpenAIReasoningModel(model)) {
+          payload["reasoning"] = { effort: "low" };
+        }
         let r: Response;
         try {
-          r = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+          r = await fetch("https://api.openai.com/v1/responses", {
             method: "POST",
-            signal: request.signal,
-            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Lovable-AIG-SDK": "fetch" },
-            body: JSON.stringify({
-              model: "openai/gpt-6-astra",
-              reasoning: { effort: "low" },
-              store: false,
-              stream: true,
-              instructions: SYSTEM,
-              input: `Analyze these scenes and return json:\n${JSON.stringify(input)}`,
-              text: { format: { type: "json_object" } },
-            }),
+            signal,
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
           });
-        } catch (e) {
-          if (request.signal.aborted) return new Response(null, { status: 499 });
+        } catch {
+          if (signal.aborted) return new Response(null, { status: 499 });
           return json({ error: "Could not reach the analysis service." }, 502);
         }
         if (!r.ok) {
-          const t = await r.text().catch(() => "");
+          await r.text().catch(() => "");
           console.warn("[sb-analyze] upstream rejected", r.status);
           const msg =
             r.status === 429 ? "Too many requests. Please wait a moment." :
-            r.status === 402 ? "Credits are used up. Add credits to continue." :
+            r.status === 402 ? "Credits are used up. Check billing settings to continue." :
             `Script analysis failed (${r.status}).`;
           return json({ error: msg }, r.status === 429 || r.status === 402 ? r.status : 502);
         }
@@ -125,7 +130,7 @@ export const Route = createFileRoute("/api/sb-analyze")({
           const text = await readResponsesStream(r);
           parsed = JSON.parse(text);
         } catch (e) {
-          if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (signal.aborted) return new Response(null, { status: 499 });
           console.warn("[sb-analyze] invalid response");
           return json({ error: "Script analysis returned unreadable data. Retry." }, 502);
         }

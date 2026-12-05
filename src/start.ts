@@ -27,10 +27,30 @@ const securityMiddleware = createMiddleware().server(async ({ request, pathname,
   let body: BodyInit | null = response.body;
   if (headers.get("content-type")?.includes("text/html")) {
     const { html, hashes } = await secureHtmlScripts(await response.text());
-    const cloudUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-    const cloudOrigin = cloudUrl ? new URL(cloudUrl).origin : "";
-    const websocketOrigin = cloudOrigin.replace(/^https:/,"wss:");
-    const csp = ["default-src 'self'", `script-src 'self' ${hashes.join(" ")}`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "media-src 'self' blob: data:", `connect-src 'self' ${cloudOrigin} ${websocketOrigin} https://oauth.lovable.app`, "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self' https://lovable.dev https://www.lovable.dev", "frame-src https://oauth.lovable.app"].join("; ");
+    const cloudUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+    let cloudOrigin = "";
+    if (cloudUrl) {
+      try {
+        cloudOrigin = new URL(cloudUrl).origin;
+      } catch {
+        cloudOrigin = "";
+      }
+    }
+    const websocketOrigin = cloudOrigin.replace(/^https:/, "wss:");
+    const csp = [
+      "default-src 'self'",
+      `script-src 'self' ${hashes.join(" ")}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' blob: data:",
+      `connect-src 'self' ${cloudOrigin} ${websocketOrigin}`,
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com",
+      "frame-src 'self'",
+    ].join("; ");
     // Development HMR injects inline/eval code; production blocks it. Existing React
     // controls require style attributes, hence the documented style-only exception.
     headers.set(import.meta.env.DEV ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy", csp);

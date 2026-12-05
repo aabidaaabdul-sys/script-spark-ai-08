@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/sb-image")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-image"].timeout)]) });
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-image"].timeout)]);
         let body: z.infer<typeof Body>;
         try {
           body = Body.parse(await readBoundedJson(request, API_LIMITS["/api/sb-image"].bytes));
@@ -67,7 +67,7 @@ export const Route = createFileRoute("/api/sb-image")({
         try {
           const svc = getImageService();
           const started = Date.now();
-          const out = await svc.generate({ prompt, aspectRatio: body.aspectRatio, references: refs, quality: body.quality, signal: request.signal });
+          const out = await svc.generate({ prompt, aspectRatio: body.aspectRatio, references: refs, quality: body.quality, signal });
           return json({
             image: `data:${out.mime};base64,${out.base64}`,
             metadata: {
@@ -83,7 +83,7 @@ export const Route = createFileRoute("/api/sb-image")({
             },
           });
         } catch (e) {
-          if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (signal.aborted) return new Response(null, { status: 499 });
           if (e instanceof ImageGenError) return json({ error: e.message }, e.status >= 500 ? 502 : e.status);
           console.warn("[sb-image] generation failed");
           return json({ error: "Image generation failed. Please retry." }, 502);

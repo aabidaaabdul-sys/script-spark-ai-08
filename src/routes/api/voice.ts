@@ -299,7 +299,7 @@ export const Route = createFileRoute("/api/voice")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/voice"].timeout)]) });
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/voice"].timeout)]);
         const apiKey = process.env.ELEVENLABS_API_KEY;
         if (!apiKey) {
           return new Response(
@@ -390,7 +390,7 @@ export const Route = createFileRoute("/api/voice")({
               settings,
               prev,
               next,
-              request.signal,
+              signal,
             );
             parts.push(audio);
             manifest.push({

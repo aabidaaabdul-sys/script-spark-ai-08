@@ -123,7 +123,18 @@ export function trustedGuestAddress(request: Request, development: boolean): str
 export function originAllowed(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (request.headers.get("sec-fetch-site") === "cross-site") return false;
-  return origin === null || origin === new URL(request.url).origin;
+  if (origin === null) return true;
+  const reqOrigin = new URL(request.url).origin;
+  if (origin === reqOrigin) return true;
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const hostHeader = forwardedHost || request.headers.get("host")?.trim();
+  if (!hostHeader) return false;
+  try {
+    const parsedOrigin = new URL(origin);
+    return parsedOrigin.host === hostHeader;
+  } catch {
+    return false;
+  }
 }
 
 /** Validate magic bytes, not just the caller's file extension or MIME. */

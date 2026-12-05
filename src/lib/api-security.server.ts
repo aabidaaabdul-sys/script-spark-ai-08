@@ -6,6 +6,32 @@ import {
   trustedGuestAddress,
 } from "./request-security";
 
+// In-memory rate-limit fallback when Supabase shared limiter is not configured.
+const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function consumeMemoryRateLimit(
+  subject: string,
+  bucket: string,
+  windowSeconds: number,
+  limit: number,
+): { allowed: boolean; retryAfter: number } {
+  const now = Date.now();
+  const key = `${subject}:${bucket}`;
+  const existing = memoryBuckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    memoryBuckets.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
+    return { allowed: true, retryAfter: 0 };
+  }
+  if (existing.count >= limit) {
+    return {
+      allowed: false,
+      retryAfter: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    };
+  }
+  existing.count += 1;
+  return { allowed: true, retryAfter: 0 };
+}
+
 async function hashAddress(address: string): Promise<string> {
   const secret = process.env["RATE_LIMIT_HMAC_SECRET"];
   if (!secret) throw new Error("Limit identity unavailable");
@@ -58,7 +84,30 @@ export async function checkGenerationAccess(
       subject = `user:${data.user.id}`;
       authenticated = true;
     } else {
+      const { isSupabaseAdminConfigured } = await import("@/integrations/supabase/client.server");
+      const canUseSharedLimiter =
+        isSupabaseAdminConfigured() && Boolean(process.env["RATE_LIMIT_HMAC_SECRET"]);
       const address = trustedGuestAddress(request, import.meta.env.DEV);
+      if (!canUseSharedLimiter) {
+        const fallbackAddr =
+          address ??
+          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+          "local-guest";
+        const fallbackSubject = `guest:${fallbackAddr}`;
+        for (const [windowSeconds, limit, suffix] of [
+          [60, policy.guest, "minute"],
+          [86400, policy.dailyGuest, "day"],
+        ] as const) {
+          const check = consumeMemoryRateLimit(
+            fallbackSubject,
+            `${path}:${suffix}`,
+            windowSeconds,
+            limit,
+          );
+          if (!check.allowed) return rateLimitResponse(check.retryAfter);
+        }
+        return null;
+      }
       if (!address)
         return Response.json(
           { error: "Guest access is temporarily unavailable. Please sign in or retry later." },
@@ -66,8 +115,20 @@ export async function checkGenerationAccess(
         );
       subject = `ip:${await hashAddress(address)}`;
     }
+    const { isSupabaseAdminConfigured, supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    if (!isSupabaseAdminConfigured()) {
+      for (const [windowSeconds, limit, suffix] of [
+        [60, authenticated ? policy.user : policy.guest, "minute"],
+        [86400, authenticated ? policy.dailyUser : policy.dailyGuest, "day"],
+      ] as const) {
+        const check = consumeMemoryRateLimit(subject, `${path}:${suffix}`, windowSeconds, limit);
+        if (!check.allowed) return rateLimitResponse(check.retryAfter);
+      }
+      return null;
+    }
     // Privileged access is confined to counters. It never reads user data.
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     for (const [windowSeconds, limit, suffix] of [
       [60, authenticated ? policy.user : policy.guest, "minute"],
       [86400, authenticated ? policy.dailyUser : policy.dailyGuest, "day"],

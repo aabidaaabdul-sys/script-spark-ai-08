@@ -2,14 +2,13 @@ import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/reque
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { INSPECT_IMAGE_RE, MAX_INSPECT_IMAGE_CHARS, type InspectErrorCode } from "@/lib/storyboard-inspection";
+import { getOpenAIApiKey, getOpenAIModel, isOpenAIReasoningModel } from "@/lib/openai.server";
 
 /**
  * Visual QA: a vision-capable model compares a generated frame against the
  * structured scene requirements. Returns categorical checks (no invented
  * numeric scores) plus a targeted correction instruction when fixable.
  */
-
-const MODEL = "openai/gpt-6-astra";
 const Body = z.object({
   image: z
     .string()
@@ -131,9 +130,10 @@ export const Route = createFileRoute("/api/sb-inspect")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        request = new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-inspect"].timeout)]) });
-        const key = process.env["LOVABLE_API_KEY"];
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/sb-inspect"].timeout)]);
+        const key = getOpenAIApiKey();
         if (!key) return errJson(500, "config_error", "Inspection service is not configured.");
+        const model = getOpenAIModel("OPENAI_INSPECT_MODEL", "gpt-4o-mini");
         let rawBody: unknown;
         try { rawBody = await readBoundedJson(request, API_LIMITS["/api/sb-inspect"].bytes); }
         catch (error) { if (error instanceof RequestValidationError) throw error; return errJson(400, "validation", "Invalid JSON in inspection request.", { details: ["Request body must be valid JSON."] }); }
@@ -160,36 +160,39 @@ export const Route = createFileRoute("/api/sb-inspect")({
           `Characters that must be visible (${sc.characters.length}): ${sc.characters.join(" | ") || "none"}`,
           `Important objects: ${sc.objects || "none"}`, `Camera: ${sc.cameraShot}`, `Lighting: ${sc.lighting}`, `Style: ${sc.style}`,
         ].join("\n");
+        const payload: Record<string, unknown> = {
+          model,
+          store: false,
+          stream: true,
+          instructions: SYSTEM,
+          text: { format: { type: "json_object" } },
+          input: [{ role: "user", content: [
+            { type: "input_text", text: `Scene requirements:\n${req}\n\nInspect the image and return json.` },
+            { type: "input_image", image_url: body.image },
+          ] }],
+        };
+        if (isOpenAIReasoningModel(model)) {
+          payload["reasoning"] = { effort: "low" };
+        }
         let r: Response;
         try {
-          r = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+          r = await fetch("https://api.openai.com/v1/responses", {
             method: "POST",
-            signal: request.signal,
-            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Lovable-AIG-SDK": "fetch" },
-            body: JSON.stringify({
-              model: MODEL,
-              reasoning: { effort: "low" },
-              store: false,
-              stream: true,
-              instructions: SYSTEM,
-              text: { format: { type: "json_object" } },
-              input: [{ role: "user", content: [
-                { type: "input_text", text: `Scene requirements:\n${req}\n\nInspect the image and return json.` },
-                { type: "input_image", image_url: body.image },
-              ] }],
-            }),
+            signal,
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
           });
         } catch {
-          if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (signal.aborted) return new Response(null, { status: 499 });
           return errJson(502, "network", "Could not reach the inspection service.", { retryable: true });
         }
         if (!r.ok) {
           const t = await r.text().catch(() => "");
           console.warn("[sb-inspect] upstream rejected", r.status);
-          const up = parseUpstreamError(t);
+          parseUpstreamError(t);
           if (r.status === 400) return errJson(400, "validation", "The inspection request was rejected.");
           if (r.status === 401) return errJson(401, "config_error", "Inspection service authentication failed. Check server configuration.");
-          if (r.status === 402) return errJson(402, "credits_exhausted", "Credits are used up. Add credits to continue.");
+          if (r.status === 402) return errJson(402, "credits_exhausted", "Credits are used up. Check billing settings to continue.");
           if (r.status === 403) return errJson(403, "access_denied", "The inspection service denied this request.");
           if (r.status === 404) return errJson(404, "model_unavailable", "The scene inspection model is currently unavailable.");
           if (r.status === 429) {
@@ -208,7 +211,7 @@ export const Route = createFileRoute("/api/sb-inspect")({
           parsed = JSON.parse(rawText);
         }
         catch (e) {
-          if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (signal.aborted) return new Response(null, { status: 499 });
           if (e instanceof InspectStreamError) {
             return errJson(e.status, e.code, e.message, { retryable: e.code !== "access_denied" });
           }
@@ -229,7 +232,7 @@ export const Route = createFileRoute("/api/sb-inspect")({
           status: hasIssue ? "needs_fix" : "approved",
           checks, issues, fixType,
           correction: hasIssue ? s(parsed.correction, 600) : "",
-          model: MODEL, at: Date.now(),
+          model, at: Date.now(),
         });
       },
     },

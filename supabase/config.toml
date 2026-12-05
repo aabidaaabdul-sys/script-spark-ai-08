@@ -1,1 +1,10 @@
-project_id = "qtynrzsmfauvxxnqfmgg"
+project_id = "gxmpbmxddvdxjwtdfrxv"
+
+[auth]
+enable_signup = true
+
+[auth.external.google]
+enabled = true
+
+[edge_runtime]
+policy = "per_worker"
