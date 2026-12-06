@@ -2,9 +2,30 @@ import { createStart, createMiddleware } from "@tanstack/react-start";
 import { API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { checkGenerationAccess } from "@/lib/api-security.server";
 import { secureHtmlScripts } from "@/lib/html-script-security";
-import { getServerEnv } from "@/lib/server-env";
+import {
+  getServerEnv,
+  getValidatedServerSupabasePublishableKey,
+  getValidatedServerSupabaseUrl,
+} from "@/lib/server-env";
+
+let loggedRuntimeWarning = false;
+
+function warnIncompleteRuntimeConfigOnce() {
+  if (loggedRuntimeWarning) return;
+  loggedRuntimeWarning = true;
+  const missing: string[] = [];
+  if (!getValidatedServerSupabaseUrl()) missing.push("SUPABASE_URL");
+  if (!getValidatedServerSupabasePublishableKey()) missing.push("SUPABASE_PUBLISHABLE_KEY");
+  if (!import.meta.env.DEV && !getServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  }
+  if (missing.length > 0) {
+    console.warn(`[ScriptCraft runtime] Incomplete Supabase server env (${missing.join(", ")}).`);
+  }
+}
 
 const securityMiddleware = createMiddleware().server(async ({ request, pathname, next }) => {
+  warnIncompleteRuntimeConfigOnce();
   const started = Date.now();
   const requestId = crypto.randomUUID();
   let response: Response;
@@ -28,10 +49,7 @@ const securityMiddleware = createMiddleware().server(async ({ request, pathname,
   let body: BodyInit | null = response.body;
   if (headers.get("content-type")?.includes("text/html")) {
     const { html, hashes } = await secureHtmlScripts(await response.text());
-    const cloudUrl =
-      (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
-      getServerEnv("SUPABASE_URL") ||
-      getServerEnv("VITE_SUPABASE_URL");
+    const cloudUrl = getValidatedServerSupabaseUrl();
     let cloudOrigin = "";
     if (cloudUrl) {
       try {

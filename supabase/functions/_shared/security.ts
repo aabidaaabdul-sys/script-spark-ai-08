@@ -96,7 +96,13 @@ export async function enforceEdgeAccess(
   )?.trim();
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
 
-  if (!supabaseUrl || !publishableKey || !serviceRoleKey) {
+  if (
+    !supabaseUrl ||
+    !publishableKey ||
+    !serviceRoleKey ||
+    supabaseUrl.toLowerCase().includes("qtynrzsmfauvxxnqfmgg") ||
+    !supabaseUrl.toLowerCase().includes("gxmpbmxddvdxjwtdfrxv")
+  ) {
     return jsonResponse(request, { error: "Backend protection is not configured." }, 503);
   }
 

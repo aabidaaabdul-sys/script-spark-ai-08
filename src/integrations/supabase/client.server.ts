@@ -4,16 +4,20 @@
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
-import { getServerEnv } from '@/lib/server-env';
+import { getServerEnv, getValidatedServerSupabaseUrl } from '@/lib/server-env';
 
 export function isSupabaseAdminConfigured(): boolean {
-  const url = getServerEnv('SUPABASE_URL') ?? getServerEnv('VITE_SUPABASE_URL');
-  const serviceRoleKey = getServerEnv('SUPABASE_SERVICE_ROLE_KEY');
-  return Boolean(url && serviceRoleKey);
+  try {
+    const url = getValidatedServerSupabaseUrl();
+    const serviceRoleKey = getServerEnv('SUPABASE_SERVICE_ROLE_KEY');
+    return Boolean(url && serviceRoleKey);
+  } catch {
+    return false;
+  }
 }
 
 function createSupabaseAdminClient() {
-  const SUPABASE_URL = getServerEnv('SUPABASE_URL') ?? getServerEnv('VITE_SUPABASE_URL');
+  const SUPABASE_URL = getValidatedServerSupabaseUrl();
   const SUPABASE_SERVICE_ROLE_KEY = getServerEnv('SUPABASE_SERVICE_ROLE_KEY');
 
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {

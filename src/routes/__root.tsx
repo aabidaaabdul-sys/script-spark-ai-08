@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/hooks/useAuth";
 import { hydratePublicSupabaseConfig } from "@/integrations/supabase/client";
 import { getServerEnv } from "@/lib/server-env";
+import { resolvePublicSupabaseConfig } from "@/lib/supabase-env";
 
 import appCss from "../styles.css?url";
 
@@ -32,24 +33,31 @@ function NotFoundComponent() {
 
 export const Route = createRootRoute({
   loader: () => {
-    const publicUrl =
-      (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
-      (typeof window === "undefined"
-        ? getServerEnv("SUPABASE_URL") || getServerEnv("VITE_SUPABASE_URL")
-        : undefined);
-    const publicKey =
-      (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
-      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
-      (typeof window === "undefined"
+    const isServer = typeof window === "undefined";
+    const resolved = resolvePublicSupabaseConfig({
+      buildUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
+      buildProjectId: import.meta.env.VITE_SUPABASE_PROJECT_ID as string | undefined,
+      buildKey:
+        (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+        (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined),
+      runtimeUrl: isServer ? getServerEnv("SUPABASE_URL") || getServerEnv("VITE_SUPABASE_URL") : undefined,
+      runtimeProjectId: isServer
+        ? getServerEnv("SUPABASE_PROJECT_ID") || getServerEnv("VITE_SUPABASE_PROJECT_ID")
+        : undefined,
+      runtimeKey: isServer
         ? getServerEnv("SUPABASE_PUBLISHABLE_KEY") ||
           getServerEnv("SUPABASE_ANON_KEY") ||
           getServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
           getServerEnv("VITE_SUPABASE_ANON_KEY")
-        : undefined);
-    if (publicUrl && publicKey) {
-      hydratePublicSupabaseConfig({ url: publicUrl, key: publicKey });
+        : undefined,
+    });
+    if (resolved.blockedLegacy && isServer) {
+      throw new Error(resolved.issue ?? "Blocked legacy Supabase project reference.");
     }
-    return { publicUrl: publicUrl ?? "", publicKey: publicKey ?? "" };
+    if (resolved.url && resolved.key) {
+      hydratePublicSupabaseConfig({ url: resolved.url, key: resolved.key });
+    }
+    return { publicUrl: resolved.url ?? "", publicKey: resolved.key ?? "" };
   },
   head: () => ({
     meta: [

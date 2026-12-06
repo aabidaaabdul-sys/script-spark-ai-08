@@ -1,0 +1,99 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  assertValidSupabaseTarget,
+  extractSupabaseProjectRef,
+  resolvePublicSupabaseConfig,
+  TARGET_SUPABASE_PROJECT_ID,
+  TARGET_SUPABASE_URL,
+} from "./supabase-env";
+
+describe("Supabase environment guard and build/runtime resolution", () => {
+  it("extracts project refs from bare IDs and Supabase URLs", () => {
+    assert.equal(extractSupabaseProjectRef(TARGET_SUPABASE_PROJECT_ID), TARGET_SUPABASE_PROJECT_ID);
+    assert.equal(extractSupabaseProjectRef(TARGET_SUPABASE_URL), TARGET_SUPABASE_PROJECT_ID);
+    assert.equal(
+      extractSupabaseProjectRef("https://qtynrzsmfauvxxnqfmgg.supabase.co/auth/v1"),
+      "qtynrzsmfauvxxnqfmgg",
+    );
+    assert.equal(extractSupabaseProjectRef("  "), undefined);
+  });
+
+  it("blocks the retired qtynrzsmfauvxxnqfmgg project everywhere", () => {
+    const blockedCases = [
+      { buildUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", runtimeKey: "sb_publishable_test" },
+      { buildProjectId: "qtynrzsmfauvxxnqfmgg", buildUrl: TARGET_SUPABASE_URL, buildKey: "sb_publishable_test" },
+      { runtimeUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", runtimeKey: "sb_publishable_test" },
+      { runtimeProjectId: "qtynrzsmfauvxxnqfmgg", runtimeUrl: TARGET_SUPABASE_URL, runtimeKey: "sb_publishable_test" },
+      { hydratedUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", hydratedKey: "sb_publishable_test" },
+    ];
+
+    for (const input of blockedCases) {
+      const resolved = resolvePublicSupabaseConfig(input);
+      assert.equal(resolved.configured, false);
+      assert.equal(resolved.blockedLegacy, true);
+      assert.match(resolved.issue ?? "", /qtynrzsmfauvxxnqfmgg/);
+    }
+
+    assert.throws(
+      () =>
+        assertValidSupabaseTarget([
+          { name: "VITE_SUPABASE_URL", value: "https://qtynrzsmfauvxxnqfmgg.supabase.co", kind: "url" },
+        ]),
+      /Blocked retired Supabase project "qtynrzsmfauvxxnqfmgg"/,
+    );
+  });
+
+  it("rejects mismatched non-target Supabase projects and non-HTTPS URLs", () => {
+    assert.throws(
+      () =>
+        assertValidSupabaseTarget([
+          { name: "VITE_SUPABASE_URL", value: "https://otherproject123456.supabase.co", kind: "url" },
+        ]),
+      /Unexpected Supabase project "otherproject123456"/,
+    );
+    assert.throws(
+      () =>
+        assertValidSupabaseTarget([
+          { name: "SUPABASE_URL", value: "http://gxmpbmxddvdxjwtdfrxv.supabase.co", kind: "url" },
+        ]),
+      /must use HTTPS/,
+    );
+  });
+
+  it("prefers valid build-time VITE_* settings and supports Worker runtime fallback", () => {
+    const fromBuild = resolvePublicSupabaseConfig({
+      buildProjectId: TARGET_SUPABASE_PROJECT_ID,
+      buildUrl: TARGET_SUPABASE_URL,
+      buildKey: "sb_publishable_build_placeholder",
+      runtimeUrl: TARGET_SUPABASE_URL,
+      runtimeKey: "sb_publishable_runtime_placeholder",
+    });
+    assert.equal(fromBuild.configured, true);
+    assert.equal(fromBuild.blockedLegacy, false);
+    assert.equal(fromBuild.source, "build");
+    assert.equal(fromBuild.url, TARGET_SUPABASE_URL);
+    assert.equal(fromBuild.key, "sb_publishable_build_placeholder");
+
+    const fromRuntime = resolvePublicSupabaseConfig({
+      runtimeUrl: TARGET_SUPABASE_URL,
+      runtimeKey: "sb_publishable_runtime_placeholder",
+    });
+    assert.equal(fromRuntime.configured, true);
+    assert.equal(fromRuntime.blockedLegacy, false);
+    assert.equal(fromRuntime.source, "runtime");
+    assert.equal(fromRuntime.projectId, TARGET_SUPABASE_PROJECT_ID);
+    assert.equal(fromRuntime.key, "sb_publishable_runtime_placeholder");
+  });
+
+  it("reports missing public variables cleanly without inventing keys", () => {
+    const incomplete = resolvePublicSupabaseConfig({
+      buildProjectId: TARGET_SUPABASE_PROJECT_ID,
+      buildUrl: TARGET_SUPABASE_URL,
+    });
+    assert.equal(incomplete.configured, false);
+    assert.equal(incomplete.blockedLegacy, false);
+    assert.deepEqual(incomplete.missingFields, ["VITE_SUPABASE_PUBLISHABLE_KEY"]);
+    assert.match(incomplete.issue ?? "", /VITE_SUPABASE_PUBLISHABLE_KEY/);
+  });
+});

@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { AuthContext, ToolContext } from "@lovable.dev/mcp-js";
 import type { Database } from "@/integrations/supabase/types";
+import { assertValidSupabaseTarget } from "@/lib/supabase-env";
 
 type RuntimeGlobals = typeof globalThis & {
   Deno?: { env?: { get?: (name: string) => string | undefined } };
@@ -29,6 +30,7 @@ function configuredEnv(names: readonly string[]): string | undefined {
 export function supabaseProjectUrl(): string {
   const url = configuredEnv(["SUPABASE_URL", "VITE_SUPABASE_URL"]);
   if (!url) throw new Error("SUPABASE_URL (or VITE_SUPABASE_URL) is required");
+  assertValidSupabaseTarget([{ name: "SUPABASE_URL", value: url, kind: "url" }]);
   return url;
 }
 

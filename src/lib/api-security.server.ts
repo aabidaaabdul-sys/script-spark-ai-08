@@ -4,7 +4,10 @@ import {
   originAllowed,
   rateLimitResponse,
 } from "./request-security";
-import { getServerEnv } from "./server-env";
+import {
+  getValidatedServerSupabasePublishableKey,
+  getValidatedServerSupabaseUrl,
+} from "./server-env";
 
 // Development-only in-memory rate-limit fallback when service role key is not configured locally.
 const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -61,12 +64,8 @@ export async function checkGenerationAccess(
   }
 
   try {
-    const url = getServerEnv("SUPABASE_URL") ?? getServerEnv("VITE_SUPABASE_URL");
-    const key =
-      getServerEnv("SUPABASE_PUBLISHABLE_KEY") ??
-      getServerEnv("SUPABASE_ANON_KEY") ??
-      getServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ??
-      getServerEnv("VITE_SUPABASE_ANON_KEY");
+    const url = getValidatedServerSupabaseUrl();
+    const key = getValidatedServerSupabasePublishableKey();
     if (!url || !key) throw new Error("Auth unavailable");
 
     const client = createClient(url, key, {

@@ -1,8 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { safeBrowserStorage } from "./previewAuthStorage";
+import { resolvePublicSupabaseConfig, type ResolvedPublicSupabaseConfig } from "@/lib/supabase-env";
 
 let hydratedPublicConfig: { url?: string; key?: string } = {};
+let warnedIncomplete = false;
+let warnedBlocked = false;
 
 export function hydratePublicSupabaseConfig(config: {
   url?: string;
@@ -24,8 +27,7 @@ export function hydratePublicSupabaseConfig(config: {
   }
 }
 
-function readSupabaseEnv() {
-  // Prefer Vite build-time replacement, then hydrated public config, then SSR runtime env.
+function readSupabaseConfig(): ResolvedPublicSupabaseConfig {
   const runtimeEnv = (
     globalThis as { __env__?: Record<string, unknown> }
   ).__env__;
@@ -33,6 +35,11 @@ function readSupabaseEnv() {
     (typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined) ||
     (typeof runtimeEnv?.SUPABASE_URL === "string"
       ? runtimeEnv.SUPABASE_URL
+      : undefined);
+  const serverProjectId =
+    (typeof process !== "undefined" ? process.env.SUPABASE_PROJECT_ID : undefined) ||
+    (typeof runtimeEnv?.SUPABASE_PROJECT_ID === "string"
+      ? runtimeEnv.SUPABASE_PROJECT_ID
       : undefined);
   const serverKey =
     (typeof process !== "undefined"
@@ -45,25 +52,29 @@ function readSupabaseEnv() {
       ? runtimeEnv.SUPABASE_ANON_KEY
       : undefined);
 
-  const url =
-    import.meta.env.VITE_SUPABASE_URL ||
-    hydratedPublicConfig.url ||
-    serverUrl;
-  const key =
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    import.meta.env.VITE_SUPABASE_ANON_KEY ||
-    hydratedPublicConfig.key ||
-    serverKey;
-  return { url: url?.trim(), key: key?.trim() };
+  return resolvePublicSupabaseConfig({
+    buildUrl: import.meta.env.VITE_SUPABASE_URL,
+    buildProjectId: import.meta.env.VITE_SUPABASE_PROJECT_ID,
+    buildKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
+    hydratedUrl: hydratedPublicConfig.url,
+    hydratedKey: hydratedPublicConfig.key,
+    runtimeUrl: serverUrl,
+    runtimeProjectId: serverProjectId,
+    runtimeKey: serverKey,
+  });
+}
+
+export function getSupabaseConfigIssue(): string | null {
+  const resolved = readSupabaseConfig();
+  return resolved.configured ? null : resolved.issue;
 }
 
 export function isSupabaseConfigured(): boolean {
-  const { url, key } = readSupabaseEnv();
-  return Boolean(url && key);
+  return readSupabaseConfig().configured;
 }
 
-function createNoopQueryBuilder() {
-  const result = { data: null, error: { message: "Supabase is not configured." } };
+function createNoopQueryBuilder(message = "Supabase is not configured.") {
+  const result = { data: null, error: { message } };
   const builder: Record<string, unknown> = {};
   const proxy: unknown = new Proxy(builder, {
     get(_, prop) {
@@ -76,8 +87,8 @@ function createNoopQueryBuilder() {
   return proxy;
 }
 
-function createStubSupabaseClient() {
-  const notConfigured = { message: "Supabase is not configured." };
+function createStubSupabaseClient(message = "Supabase is not configured.") {
+  const notConfigured = { message };
   return {
     auth: {
       getUser: async () => ({ data: { user: null }, error: null }),
@@ -89,7 +100,7 @@ function createStubSupabaseClient() {
       getClaims: async () => ({ data: null, error: notConfigured }),
       updateUser: async () => ({ data: { user: null }, error: notConfigured }),
     },
-    from: () => createNoopQueryBuilder(),
+    from: () => createNoopQueryBuilder(message),
     rpc: async () => ({ data: null, error: notConfigured }),
     storage: {
       from: () => ({
@@ -103,13 +114,20 @@ function createStubSupabaseClient() {
 }
 
 function createSupabaseClient() {
-  const { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } = readSupabaseEnv();
+  const resolved = readSupabaseConfig();
 
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    return createStubSupabaseClient();
+  if (!resolved.configured || !resolved.url || !resolved.key) {
+    if (resolved.blockedLegacy && !warnedBlocked) {
+      warnedBlocked = true;
+      console.error(`[ScriptCraft env] ${resolved.issue}`);
+    } else if (!resolved.blockedLegacy && !warnedIncomplete) {
+      warnedIncomplete = true;
+      console.warn(`[ScriptCraft env] ${resolved.issue}`);
+    }
+    return createStubSupabaseClient(resolved.issue ?? undefined);
   }
 
-  return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  return createClient<Database>(resolved.url, resolved.key, {
     auth: {
       storage: safeBrowserStorage(),
       flowType: "pkce",

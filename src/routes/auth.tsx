@@ -4,7 +4,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
 import { useAuth } from "@/hooks/useAuth";
-import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
+import { getSupabaseConfigIssue, isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 
 const PENDING_NEXT_KEY = "scriptforge.oauth.next";
 
@@ -30,6 +30,7 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cloudConfigured = isSupabaseConfigured();
+  const configIssue = getSupabaseConfigIssue();
 
   // Detect OAuth PKCE callback (?code=...) or OAuth error returned in query/hash
   useEffect(() => {
@@ -65,7 +66,10 @@ function AuthPage() {
 
   async function signIn() {
     if (!cloudConfigured) {
-      setError("Authentication service is not configured in this deployment. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY before signing in.");
+      setError(
+        configIssue ??
+          "Authentication service is not configured in this deployment. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY before signing in.",
+      );
       return;
     }
     setBusy(true);
@@ -130,7 +134,8 @@ function AuthPage() {
         </Button>
         {!cloudConfigured && (
           <p role="status" className="text-xs text-amber-400">
-            Authentication service is not configured in this deployment. Configure Supabase project environment variables before signing in.
+            {configIssue ??
+              "Authentication service is not configured in this deployment. Configure Supabase project environment variables before signing in."}
           </p>
         )}
         {error && (

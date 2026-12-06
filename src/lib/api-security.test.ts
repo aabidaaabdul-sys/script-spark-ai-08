@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { checkGenerationAccess } from "./api-security.server";
 import { originAllowed } from "./request-security";
-import { getServerEnv } from "./server-env";
+import { getServerEnv, getValidatedServerSupabaseUrl } from "./server-env";
 
 describe("mandatory API authentication and server env security", () => {
   it("rejects unauthenticated requests to protected AI routes with HTTP 401", async () => {
@@ -54,6 +54,17 @@ describe("mandatory API authentication and server env security", () => {
     g.__env__ = { TEST_CF_RUNTIME_KEY: "  runtime-value  " };
     try {
       assert.equal(getServerEnv("TEST_CF_RUNTIME_KEY"), "runtime-value");
+    } finally {
+      g.__env__ = previous;
+    }
+  });
+
+  it("blocks retired Supabase project URLs when passed via Worker __env__ bindings", () => {
+    const g = globalThis as { __env__?: Record<string, unknown> };
+    const previous = g.__env__;
+    g.__env__ = { SUPABASE_URL: "https://qtynrzsmfauvxxnqfmgg.supabase.co" };
+    try {
+      assert.throws(() => getValidatedServerSupabaseUrl(), /qtynrzsmfauvxxnqfmgg/);
     } finally {
       g.__env__ = previous;
     }
