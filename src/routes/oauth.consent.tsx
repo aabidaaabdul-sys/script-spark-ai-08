@@ -8,14 +8,15 @@ export const Route = createFileRoute("/oauth/consent")({
     authorization_id: typeof s["authorization_id"] === "string" ? s["authorization_id"] : "",
   }),
   beforeLoad: async ({ search, location }) => {
-    if (!search.authorization_id) throw new Error("Missing authorization_id");
+    if (!search.authorization_id) return;
     const { data } = await supabase.auth.getUser();
     const next = location.pathname + location.searchStr;
     if (!data.user) throw redirect({ to: "/auth", search: { next } });
   },
   loader: async ({ location }) => {
     const authorizationId = new URLSearchParams(location.search).get("authorization_id") ?? "";
-    if (!authorizationId) throw new Error("Missing authorization_id");
+    if (!authorizationId)
+      return { details: null, projects: [], missingAuthorizationId: true as const };
     const { data, error } = await oauthApi().getAuthorizationDetails(authorizationId);
     if (error) throw error;
     const immediate = data?.redirect_url ?? data?.redirect_to;
@@ -27,12 +28,15 @@ export const Route = createFileRoute("/oauth/consent")({
       .order("updated_at", { ascending: false })
       .limit(50);
 
-    return { details: data, projects: projects ?? [] };
+    return { details: data, projects: projects ?? [], missingAuthorizationId: false as const };
   },
   head: () => ({
     meta: [
       { title: "Agent Consent — ScriptForge" },
-      { name: "description", content: "Approve specific projects and permissions for a connected assistant." },
+      {
+        name: "description",
+        content: "Approve specific projects and permissions for a connected assistant.",
+      },
       { property: "og:title", content: "Agent Consent — ScriptForge" },
       { property: "og:description", content: "Control private project access." },
       { property: "og:type", content: "website" },
@@ -40,9 +44,27 @@ export const Route = createFileRoute("/oauth/consent")({
     ],
   }),
   component: function StandardConsentPage() {
-    const { details, projects } = Route.useLoaderData();
+    const data = Route.useLoaderData();
     const { authorization_id } = Route.useSearch();
-    return <OAuthConsentView details={details} projects={projects} authorizationId={authorization_id} />;
+    if (data.missingAuthorizationId || !data.details) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-spotlight px-4">
+          <div className="max-w-md rounded-xl border border-destructive/40 bg-card p-6 text-sm">
+            <h1 className="font-semibold text-foreground">Authorization request failed</h1>
+            <p className="mt-2 text-xs text-muted-foreground">
+              This authorization request is missing or expired. Please start a new connection.
+            </p>
+          </div>
+        </main>
+      );
+    }
+    return (
+      <OAuthConsentView
+        details={data.details}
+        projects={data.projects}
+        authorizationId={authorization_id}
+      />
+    );
   },
   errorComponent: () => (
     <main className="flex min-h-screen items-center justify-center bg-spotlight px-4">

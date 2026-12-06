@@ -15,20 +15,8 @@
  * monospace and align right-to-left when needed.
  */
 
-import { jsPDF } from "jspdf";
 import { isRtlLanguage } from "./script-language";
-import { renderUnicodePdf } from "./unicode-pdf";
-import {
-  Document,
-  Packer,
-  Paragraph,
-  TextRun,
-  AlignmentType,
-  HeadingLevel,
-  PageNumber,
-  Footer,
-  LevelFormat,
-} from "docx";
+import type { Paragraph } from "docx";
 
 export type ExportLang = string;
 export type ExportSource = "english" | "meaning" | "both";
@@ -102,9 +90,7 @@ function isCharacterCue(line: string): boolean {
   // ALL CAPS line, possibly with parenthetical like (V.O.) or (CONT'D)
   const stripped = t.replace(/\(.*?\)/g, "").trim();
   if (!stripped) return false;
-  return (
-    stripped === stripped.toUpperCase() && /[A-Z]/.test(stripped) && !/[.!?]$/.test(stripped)
-  );
+  return stripped === stripped.toUpperCase() && /[A-Z]/.test(stripped) && !/[.!?]$/.test(stripped);
 }
 
 /* ----------------- TXT ----------------- */
@@ -155,10 +141,7 @@ export function exportTeleprompter(inputs: ExportInputs) {
   const blob = new Blob(["\uFEFF" + header + wrapped], {
     type: "text/plain;charset=utf-8",
   });
-  triggerDownload(
-    blob,
-    `${fileBase(inputs.mode, inputs.source)}-teleprompter.txt`,
-  );
+  triggerDownload(blob, `${fileBase(inputs.mode, inputs.source)}-teleprompter.txt`);
 }
 
 function softWrap(line: string, max: number): string {
@@ -236,7 +219,9 @@ function srtTime(seconds: number): string {
 /* ----------------- DOCX ----------------- */
 
 export async function exportDOCX(inputs: ExportInputs) {
-  const sections = buildDocxSections(inputs);
+  const docx = await import("docx");
+  const { Document, Packer, AlignmentType, LevelFormat } = docx;
+  const sections = buildDocxSections(inputs, docx);
   const doc = new Document({
     creator: "ScriptForge",
     title: `ScriptForge — ${inputs.mode}`,
@@ -287,7 +272,10 @@ export async function exportDOCX(inputs: ExportInputs) {
   triggerDownload(blob, `${fileBase(inputs.mode, inputs.source)}.docx`);
 }
 
-function buildDocxSections(inputs: ExportInputs) {
+type DocxModule = typeof import("docx");
+
+function buildDocxSections(inputs: ExportInputs, docx: DocxModule) {
+  const { Paragraph, TextRun, AlignmentType, HeadingLevel, PageNumber, Footer } = docx;
   const isRTL = inputs.source !== "english" && isRtlLanguage(inputs.meaningLang);
   const blocks: Paragraph[] = [];
 
@@ -321,7 +309,7 @@ function buildDocxSections(inputs: ExportInputs) {
     }
     for (const raw of text.split("\n")) {
       const line = raw.replace(/\r$/, "");
-      blocks.push(formatScreenplayLine(line, sectionRTL));
+      blocks.push(formatScreenplayLine(line, sectionRTL, docx));
     }
   };
 
@@ -369,7 +357,8 @@ function buildDocxSections(inputs: ExportInputs) {
   ];
 }
 
-function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
+function formatScreenplayLine(line: string, rtl: boolean, docx: DocxModule): Paragraph {
+  const { Paragraph, TextRun, AlignmentType } = docx;
   const trimmed = line.trim();
   if (!trimmed) {
     return new Paragraph({ children: [new TextRun({ text: "" })] });
@@ -382,9 +371,7 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
       alignment: align,
       bidirectional: bidi,
       spacing: { before: 240, after: 120 },
-      children: [
-        new TextRun({ text: trimmed.toUpperCase(), bold: true, font: "Courier New" }),
-      ],
+      children: [new TextRun({ text: trimmed.toUpperCase(), bold: true, font: "Courier New" })],
     });
   }
   if (isTransition(trimmed)) {
@@ -392,9 +379,7 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
       alignment: rtl ? AlignmentType.LEFT : AlignmentType.RIGHT,
       bidirectional: bidi,
       spacing: { before: 120, after: 120 },
-      children: [
-        new TextRun({ text: trimmed.toUpperCase(), bold: true, font: "Courier New" }),
-      ],
+      children: [new TextRun({ text: trimmed.toUpperCase(), bold: true, font: "Courier New" })],
     });
   }
   if (isCharacterCue(trimmed)) {
@@ -403,9 +388,7 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
       bidirectional: bidi,
       indent: { left: 2880 },
       spacing: { before: 200, after: 0 },
-      children: [
-        new TextRun({ text: trimmed, bold: true, font: "Courier New" }),
-      ],
+      children: [new TextRun({ text: trimmed, bold: true, font: "Courier New" })],
     });
   }
   if (/^\(.*\)$/.test(trimmed)) {
@@ -413,9 +396,7 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
       alignment: AlignmentType.CENTER,
       bidirectional: bidi,
       indent: { left: 2160 },
-      children: [
-        new TextRun({ text: trimmed, italics: true, font: "Courier New" }),
-      ],
+      children: [new TextRun({ text: trimmed, italics: true, font: "Courier New" })],
     });
   }
   // Default: action line / dialogue
@@ -444,13 +425,22 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
  */
 export async function exportPDF(inputs: ExportInputs) {
   const { text, isRTL } = pickContent(inputs);
+  const { jsPDF } = await import("jspdf");
 
   const doc = new jsPDF({
     unit: "in",
     format: "letter",
     compress: true,
   });
-  if (/[^\u0000-\u00ff]/u.test(text)) {
+  let hasNonLatin1 = false;
+  for (const ch of text) {
+    if ((ch.codePointAt(0) ?? 0) > 0xff) {
+      hasNonLatin1 = true;
+      break;
+    }
+  }
+  if (hasNonLatin1) {
+    const { renderUnicodePdf } = await import("./unicode-pdf");
     await renderUnicodePdf(doc, text, isRTL);
     doc.save(`${fileBase(inputs.mode, inputs.source)}.pdf`);
     return;
@@ -472,19 +462,11 @@ export async function exportPDF(inputs: ExportInputs) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(14);
   doc.setTextColor(100);
-  doc.text(
-    `${inputs.mode.toUpperCase()} · ${inputs.source.toUpperCase()}`,
-    pageW / 2,
-    3.5,
-    { align: "center" },
-  );
+  doc.text(`${inputs.mode.toUpperCase()} · ${inputs.source.toUpperCase()}`, pageW / 2, 3.5, {
+    align: "center",
+  });
   doc.setFontSize(10);
-  doc.text(
-    `Generated ${new Date().toLocaleString()}`,
-    pageW / 2,
-    3.85,
-    { align: "center" },
-  );
+  doc.text(`Generated ${new Date().toLocaleString()}`, pageW / 2, 3.85, { align: "center" });
   doc.setTextColor(0);
 
   doc.addPage();

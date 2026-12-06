@@ -1,12 +1,21 @@
-import jsPDF from "jspdf";
-import JSZip from "jszip";
 import type { CharacterEntry, StoryFrame } from "@/lib/storyboard-types";
 
 export type ExportItem = { frame: StoryFrame; image?: string };
-export type PdfOptions = { description: boolean; characters: boolean; camera: boolean; dialogue: boolean; prompt: boolean };
+export type PdfOptions = {
+  description: boolean;
+  characters: boolean;
+  camera: boolean;
+  dialogue: boolean;
+  prompt: boolean;
+};
 
-const slug = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "scene";
-export const fileName = (f: StoryFrame) => `scene-${String(f.number).padStart(2, "0")}-${slug(f.title || f.heading)}.png`;
+const slug = (s: string) =>
+  s
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase() || "scene";
+export const fileName = (f: StoryFrame) =>
+  `scene-${String(f.number).padStart(2, "0")}-${slug(f.title || f.heading)}.png`;
 
 function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -48,17 +57,36 @@ async function toJpeg(src: string, maxW = 1400) {
   return { data: c.toDataURL("image/jpeg", 0.85), w: c.width, h: c.height };
 }
 
-export async function exportPdf(items: ExportItem[], chars: CharacterEntry[], title: string, opt: PdfOptions) {
+export async function exportPdf(
+  items: ExportItem[],
+  chars: CharacterEntry[],
+  title: string,
+  opt: PdfOptions,
+) {
+  const { default: jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const W = pdf.internal.pageSize.getWidth();
   const H = pdf.internal.pageSize.getHeight();
   const M = 36;
-  pdf.setFont("helvetica", "bold").setFontSize(28).text(title, M, H / 2 - 10);
-  pdf.setFont("helvetica", "normal").setFontSize(12).text(`Storyboard · ${items.length} scenes · ${new Date().toLocaleDateString()}`, M, H / 2 + 16);
+  pdf
+    .setFont("helvetica", "bold")
+    .setFontSize(28)
+    .text(title, M, H / 2 - 10);
+  pdf
+    .setFont("helvetica", "normal")
+    .setFontSize(12)
+    .text(
+      `Storyboard · ${items.length} scenes · ${new Date().toLocaleDateString()}`,
+      M,
+      H / 2 + 16,
+    );
   const nameOf = (id: string) => chars.find((c) => c.id === id)?.name ?? id;
   for (const { frame: f, image } of items) {
     pdf.addPage();
-    pdf.setFont("helvetica", "bold").setFontSize(14).text(`SCENE ${f.number} — ${f.heading}`.slice(0, 110), M, M + 6);
+    pdf
+      .setFont("helvetica", "bold")
+      .setFontSize(14)
+      .text(`SCENE ${f.number} — ${f.heading}`.slice(0, 110), M, M + 6);
     const imgW = W * 0.58;
     const imgH = imgW * (9 / 16);
     if (image) {
@@ -93,13 +121,19 @@ export async function exportPdf(items: ExportItem[], chars: CharacterEntry[], ti
 }
 
 export async function exportZip(items: ExportItem[], title: string) {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   const withImg = items.filter((i) => i.image);
   if (!withImg.length) throw new Error("No generated images to export.");
-  for (const { frame, image } of withImg) zip.file(fileName(frame), image!.split(",")[1], { base64: true });
+  for (const { frame, image } of withImg)
+    zip.file(fileName(frame), image!.split(",")[1], { base64: true });
   zip.file(
     "storyboard.json",
-    JSON.stringify(items.map((i) => ({ ...i.frame, image: i.image ? fileName(i.frame) : null })), null, 2),
+    JSON.stringify(
+      items.map((i) => ({ ...i.frame, image: i.image ? fileName(i.frame) : null })),
+      null,
+      2,
+    ),
   );
   save(await zip.generateAsync({ type: "blob" }), `${slug(title)}-storyboard.zip`);
 }
@@ -129,7 +163,8 @@ export async function exportContactSheet(items: ExportItem[], title: string) {
     if (image) {
       const img = await loadImg(image);
       const s = Math.max(cw / img.width, ch / img.height);
-      const sw = cw / s, sh = ch / s;
+      const sw = cw / s,
+        sh = ch / s;
       g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, cw, ch);
     }
     g.fillStyle = "#ddd";
