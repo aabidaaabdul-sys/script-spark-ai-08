@@ -44,14 +44,20 @@ export const Route = createFileRoute("/api/convert")({
             const source = chunks[part];
             if (!source) continue;
             emit({ type: "progress", part: part + 1, total: chunks.length });
+            let sentScreenplay = "";
+            let sentMeaning = "";
             const result = await generateScreenplayPart({
               source, mode: target ? "standard" : parsed.mode, output,
               language: language?.originalLanguage ?? initialLanguage, context, part, total: chunks.length,
               signal: request.signal,
               onProgress: (progress) => {
-                if (output === "paired") emit({ type: "preview", ...progress,
-                  ...(progress.screenplay !== undefined ? { screenplay: screenplay + progress.screenplay } : {}),
-                  ...(progress.meaning !== undefined ? { meaning: meaning + progress.meaning } : {}),
+                if (output !== "paired") return;
+                const screenplayDelta = progress.screenplay?.startsWith(sentScreenplay) ? progress.screenplay.slice(sentScreenplay.length) : "";
+                const meaningDelta = progress.meaning?.startsWith(sentMeaning) ? progress.meaning.slice(sentMeaning.length) : "";
+                if (progress.screenplay?.startsWith(sentScreenplay)) sentScreenplay = progress.screenplay;
+                if (progress.meaning?.startsWith(sentMeaning)) sentMeaning = progress.meaning;
+                if (screenplayDelta || meaningDelta) emit({ type: "delta", language: progress.language,
+                  screenplay: screenplayDelta, meaning: meaningDelta,
                 });
               },
             });

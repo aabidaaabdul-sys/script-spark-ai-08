@@ -50,9 +50,13 @@ export async function generateScreenplayPart(opts: {
   });
 
   if (!upstream.ok || !upstream.body) {
-    await upstream.text().catch(() => "");
-    console.warn("[convert] openai rejected", upstream.status);
-    throw new OpenAIServiceError("Upstream generation rejected.", upstream.status || 502);
+    const rejected: unknown = await upstream.json().catch(() => null);
+    let quotaExhausted = false;
+    if (rejected && typeof rejected === "object" && "error" in rejected && rejected.error && typeof rejected.error === "object" && "code" in rejected.error) {
+      quotaExhausted = rejected.error.code === "insufficient_quota";
+    }
+    console.warn("[convert] openai rejected", upstream.status, quotaExhausted ? "billing_quota" : "request_rejected");
+    throw new OpenAIServiceError("Upstream generation rejected.", quotaExhausted ? 402 : upstream.status || 502);
   }
 
   const reader = upstream.body.getReader();

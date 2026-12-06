@@ -108,7 +108,7 @@ export function ExportPanel({
               Premium Multi-Format Export
             </h3>
             <p className="text-[11.5px] text-muted-foreground">
-              PDF · DOCX · TXT · SRT · Teleprompter — full Hindi / Urdu / Hinglish support
+              PDF · DOCX · TXT · SRT · Teleprompter
             </p>
           </div>
         </div>

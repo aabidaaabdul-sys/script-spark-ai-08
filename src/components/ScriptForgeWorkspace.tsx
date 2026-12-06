@@ -117,12 +117,14 @@ export function ScriptForgeWorkspace() {
   const [hinglishBusy, setHinglishBusy] = useState(false);
   const [detectedLang, setDetectedLang] = useState("unknown");
   const [languageInfo, setLanguageInfo] = useState<ScriptLanguage | null>(null);
+  const [previewLanguage, setPreviewLanguage] = useState<ScriptLanguage | null>(null);
   const [inputLanguage, setInputLanguage] = useState("auto");
   const [customLanguage, setCustomLanguage] = useState("");
   const [languageNotice, setLanguageNotice] = useState("");
   const [meaningError, setMeaningError] = useState("");
-  const meaningRtl = languageInfo?.rtl ?? isRtlLanguage(detectedLang);
-  const originalLanguage = languageInfo?.originalLanguage ?? languageLabel(detectedLang);
+  const shownLanguage = previewLanguage ?? languageInfo;
+  const meaningRtl = shownLanguage?.rtl ?? isRtlLanguage(detectedLang);
+  const originalLanguage = shownLanguage?.originalLanguage ?? (detectedLang === "unknown" ? "Not detected yet" : languageLabel(detectedLang));
   const [mode, setMode] = useState<Mode>("standard");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [copied, setCopied] = useState(false);
@@ -297,6 +299,7 @@ export function ScriptForgeWorkspace() {
     let completed = false;
     setLanguageNotice("");
     setMeaningError("");
+    setPreviewLanguage(null);
     setOutput("");
     setHinglish("");
     startedAtRef.current = Date.now();
@@ -331,9 +334,16 @@ export function ScriptForgeWorkspace() {
             throw new Error(event.message);
           }
           if (event.type === "preview") {
+            if (event.language) setPreviewLanguage(event.language);
             if (event.screenplay !== undefined) setOutput(event.screenplay);
             if (event.meaning !== undefined) setHinglish(event.meaning);
             setStage({ kind: "streaming", chars: (event.screenplay?.length ?? 0) + (event.meaning?.length ?? 0) });
+          }
+          if (event.type === "delta") {
+            if (event.language) setPreviewLanguage(event.language);
+            if (event.screenplay) setOutput((previous) => previous + event.screenplay);
+            if (event.meaning) setHinglish((previous) => previous + event.meaning);
+            setStage((previous) => ({ kind: "streaming", chars: (previous.kind === "streaming" ? previous.chars : 0) + (event.screenplay?.length ?? 0) + (event.meaning?.length ?? 0) }));
           }
           if (event.type === "result") finalResult = event;
           if (event.type === "warning") setLanguageNotice(event.message);
@@ -357,6 +367,7 @@ export function ScriptForgeWorkspace() {
         toast.error(message);
       }
     } finally {
+      setPreviewLanguage(null);
       if (!completed) { setOutput(previousOutput); setHinglish(previousMeaning); }
     }
   }, [input, mode, output, hinglish, inputLanguage, customLanguage, stage.kind, hinglishBusy]);
@@ -855,7 +866,7 @@ export function ScriptForgeWorkspace() {
         {/* Meaning Version (auto-language) */}
         <Glass>
           <PanelHeader
-            eyebrow={`Box 3 · Original Language: ${originalLanguage}${languageInfo?.mixed ? " · Mixed" : ""}`}
+            eyebrow={`Box 3 · Original Language: ${originalLanguage}${shownLanguage?.mixed ? " · Mixed" : ""}`}
             title="Original Language Meaning"
             sub="Understand your screenplay in the same language you originally wrote in."
             right={
@@ -899,7 +910,7 @@ export function ScriptForgeWorkspace() {
             <pre
               aria-label="Original Language Meaning"
               dir={meaningRtl ? "rtl" : "ltr"}
-              lang={languageInfo?.code}
+              lang={shownLanguage?.code}
               className={`h-[clamp(320px,55vh,760px)] overflow-auto whitespace-pre-wrap break-words px-0 font-sans text-[15px] leading-[1.85] ${meaningRtl ? "text-right" : ""}`}
             >
               {hinglish}
@@ -933,8 +944,8 @@ export function ScriptForgeWorkspace() {
 
       {/* Premium export & download */}
       <ExportPanel
-        englishScript={output}
-        meaningScript={hinglish}
+        englishScript={isBusy ? "" : output}
+        meaningScript={isBusy || hinglishBusy ? "" : hinglish}
         meaningLang={detectedLang}
         mode={mode}
       />

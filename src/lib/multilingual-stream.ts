@@ -5,6 +5,7 @@ const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("progress"), part: z.number().int().positive(), total: z.number().int().positive() }),
   z.object({ type: z.literal("language"), language: LanguageSchema }),
   z.object({ type: z.literal("preview"), language: LanguageSchema.optional(), screenplay: z.string().optional(), meaning: z.string().optional() }),
+  z.object({ type: z.literal("delta"), language: LanguageSchema.optional(), screenplay: z.string().optional(), meaning: z.string().optional() }),
   z.object({ type: z.literal("result"), language: LanguageSchema, screenplay: z.string().min(1), meaning: z.string().min(1) }),
   z.object({ type: z.literal("warning"), message: z.string() }),
 ]);
