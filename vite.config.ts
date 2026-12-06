@@ -50,5 +50,5 @@ export default defineConfig({
       },
     },
   },
-  plugins: [mcpPlugin()],
+  plugins: [mcpPlugin({ trustForwardedHost: false, trustForwardedProto: false })],
 });

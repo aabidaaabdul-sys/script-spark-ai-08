@@ -1,27 +1,35 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 export const EDGE_LIMITS = {
-  convert: { bytes: 12_100_000, guest: 6, user: 20, dailyGuest: 40, dailyUser: 200 },
-  cowriter: { bytes: 1_500_000, guest: 10, user: 30, dailyGuest: 80, dailyUser: 300 },
-  "sb-analyze": { bytes: 500_000, guest: 10, user: 30, dailyGuest: 80, dailyUser: 300 },
-  "sb-image": { bytes: 18_100_000, guest: 3, user: 10, dailyGuest: 20, dailyUser: 100 },
-  "sb-inspect": { bytes: 13_100_000, guest: 8, user: 25, dailyGuest: 60, dailyUser: 200 },
-  voice: { bytes: 400_000, guest: 4, user: 12, dailyGuest: 25, dailyUser: 100 },
+  convert: { bytes: 12_100_000, user: 20, dailyUser: 200 },
+  cowriter: { bytes: 1_500_000, user: 30, dailyUser: 300 },
+  "sb-analyze": { bytes: 500_000, user: 30, dailyUser: 300 },
+  "sb-image": { bytes: 18_100_000, user: 10, dailyUser: 100 },
+  "sb-inspect": { bytes: 13_100_000, user: 25, dailyUser: 200 },
+  voice: { bytes: 400_000, user: 12, dailyUser: 100 },
 } as const;
 
 export type EdgeEndpoint = keyof typeof EDGE_LIMITS;
 
-export function corsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get("origin");
-  const allowedRaw = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://scriptcraft.dev",
+  "https://www.scriptcraft.dev",
+  "https://script-spark-ai-08.aabidaaabdul.workers.dev",
+] as const;
+
+function resolveAllowedOrigins(): string[] {
+  const configured = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  return configured.length > 0 ? configured : [...DEFAULT_ALLOWED_ORIGINS];
+}
 
+export function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("origin");
+  const allowedOrigins = resolveAllowedOrigins();
   const allowOrigin =
-    origin && (allowedRaw.length === 0 || allowedRaw.includes(origin))
-      ? origin
-      : allowedRaw[0] ?? "*";
+    origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0];
 
   return {
     "Access-Control-Allow-Origin": allowOrigin,
@@ -48,20 +56,6 @@ export function jsonResponse(
   });
 }
 
-async function hmacHash(value: string): Promise<string> {
-  const secret = Deno.env.get("RATE_LIMIT_HMAC_SECRET")?.trim();
-  if (!secret) throw new Error("RATE_LIMIT_HMAC_SECRET missing");
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
     throw { status: 415, message: "Send a JSON request." };
@@ -85,6 +79,10 @@ export async function enforceEdgeAccess(
   request: Request,
   endpoint: EdgeEndpoint,
 ): Promise<Response | null> {
+  const origin = request.headers.get("origin");
+  if (origin && !resolveAllowedOrigins().includes(origin)) {
+    return jsonResponse(request, { error: "Origin not permitted." }, 403);
+  }
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
@@ -104,37 +102,28 @@ export async function enforceEdgeAccess(
 
   const policy = EDGE_LIMITS[endpoint];
   const auth = request.headers.get("authorization");
-  let subject: string;
-  let authenticated = false;
-
-  if (auth && auth.toLowerCase().startsWith("bearer ")) {
-    const token = auth.slice(7).trim();
-    if (!token || token.length > 8192) {
-      return jsonResponse(request, { error: "Invalid session." }, 401);
-    }
-    const authClient = createClient(supabaseUrl, publishableKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { data, error } = await authClient.auth.getUser(token);
-    if (error || !data.user) {
-      return jsonResponse(request, { error: "Session expired. Sign in again." }, 401);
-    }
-    subject = `user:${data.user.id}`;
-    authenticated = true;
-  } else {
-    const ip =
-      request.headers.get("cf-connecting-ip")?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    if (!ip || !/^[0-9a-fA-F:.]{3,45}$/.test(ip)) {
-      return jsonResponse(request, { error: "Guest identity unavailable. Sign in or retry." }, 503);
-    }
-    try {
-      subject = `ip:${await hmacHash(ip.toLowerCase())}`;
-    } catch {
-      return jsonResponse(request, { error: "Rate protection is not configured." }, 503);
-    }
+  if (!auth || !auth.toLowerCase().startsWith("bearer ")) {
+    return jsonResponse(
+      request,
+      { error: "Authentication required. Sign in to use studio tools." },
+      401,
+      { "WWW-Authenticate": 'Bearer realm="ScriptForge"' },
+    );
   }
+
+  const token = auth.slice(7).trim();
+  if (!token || token.length > 8192 || !/^[A-Za-z0-9._-]+$/.test(token)) {
+    return jsonResponse(request, { error: "Invalid session." }, 401);
+  }
+
+  const authClient = createClient(supabaseUrl, publishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await authClient.auth.getUser(token);
+  if (error || !data.user) {
+    return jsonResponse(request, { error: "Session expired. Sign in again." }, 401);
+  }
+  const subject = `user:${data.user.id}`;
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -142,17 +131,17 @@ export async function enforceEdgeAccess(
 
   const bucketPath = `/api/${endpoint}`;
   for (const [windowSeconds, limit, suffix] of [
-    [60, authenticated ? policy.user : policy.guest, "minute"],
-    [86400, authenticated ? policy.dailyUser : policy.dailyGuest, "day"],
+    [60, policy.user, "minute"],
+    [86400, policy.dailyUser, "day"],
   ] as const) {
-    const { data, error } = await admin.rpc("consume_shared_rate_limit", {
+    const { data: limitRows, error: limitError } = await admin.rpc("consume_shared_rate_limit", {
       p_subject: subject,
       p_bucket: `${bucketPath}:${suffix}`,
       p_window_seconds: windowSeconds,
       p_limit: limit,
     });
-    const row = Array.isArray(data) ? data[0] : data;
-    if (error || !row) {
+    const row = Array.isArray(limitRows) ? limitRows[0] : limitRows;
+    if (limitError || !row) {
       return jsonResponse(request, { error: "Rate limit check unavailable.", retryable: true }, 503, {
         "Retry-After": "10",
       });

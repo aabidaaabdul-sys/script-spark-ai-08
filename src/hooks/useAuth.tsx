@@ -97,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error("Sign-out could not finish. Please retry.");
     setUser(null);
     setProfile(null);
-    await router.navigate({ to: "/", replace: true });
+    await router.navigate({ to: "/auth", search: { next: "/" }, replace: true });
   }, [queryClient, router]);
 
   return (

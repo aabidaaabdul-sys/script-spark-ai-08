@@ -2,19 +2,59 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { safeBrowserStorage } from "./previewAuthStorage";
 
+let hydratedPublicConfig: { url?: string; key?: string } = {};
+
+export function hydratePublicSupabaseConfig(config: {
+  url?: string;
+  key?: string;
+}) {
+  const nextUrl = config.url?.trim();
+  const nextKey = config.key?.trim();
+  const changed =
+    (nextUrl && nextUrl !== hydratedPublicConfig.url) ||
+    (nextKey && nextKey !== hydratedPublicConfig.key);
+  if (nextUrl || nextKey) {
+    hydratedPublicConfig = {
+      url: nextUrl || hydratedPublicConfig.url,
+      key: nextKey || hydratedPublicConfig.key,
+    };
+  }
+  if (changed) {
+    _supabase = undefined;
+  }
+}
+
 function readSupabaseEnv() {
-  // Use import.meta.env for client-side (Vite build-time replacement)
-  // Fall back to process.env for SSR (server-side rendering)
+  // Prefer Vite build-time replacement, then hydrated public config, then SSR runtime env.
+  const runtimeEnv = (
+    globalThis as { __env__?: Record<string, unknown> }
+  ).__env__;
+  const serverUrl =
+    (typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined) ||
+    (typeof runtimeEnv?.SUPABASE_URL === "string"
+      ? runtimeEnv.SUPABASE_URL
+      : undefined);
+  const serverKey =
+    (typeof process !== "undefined"
+      ? process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY
+      : undefined) ||
+    (typeof runtimeEnv?.SUPABASE_PUBLISHABLE_KEY === "string"
+      ? runtimeEnv.SUPABASE_PUBLISHABLE_KEY
+      : undefined) ||
+    (typeof runtimeEnv?.SUPABASE_ANON_KEY === "string"
+      ? runtimeEnv.SUPABASE_ANON_KEY
+      : undefined);
+
   const url =
     import.meta.env.VITE_SUPABASE_URL ||
-    (typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined);
+    hydratedPublicConfig.url ||
+    serverUrl;
   const key =
     import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     import.meta.env.VITE_SUPABASE_ANON_KEY ||
-    (typeof process !== "undefined"
-      ? process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY
-      : undefined);
-  return { url, key };
+    hydratedPublicConfig.key ||
+    serverKey;
+  return { url: url?.trim(), key: key?.trim() };
 }
 
 export function isSupabaseConfigured(): boolean {
@@ -37,7 +77,6 @@ function createNoopQueryBuilder() {
 }
 
 function createStubSupabaseClient() {
-  console.warn("[ScriptForge] Supabase env vars not configured — running in local-only mode.");
   const notConfigured = { message: "Supabase is not configured." };
   return {
     auth: {

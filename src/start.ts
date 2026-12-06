@@ -2,6 +2,7 @@ import { createStart, createMiddleware } from "@tanstack/react-start";
 import { API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { checkGenerationAccess } from "@/lib/api-security.server";
 import { secureHtmlScripts } from "@/lib/html-script-security";
+import { getServerEnv } from "@/lib/server-env";
 
 const securityMiddleware = createMiddleware().server(async ({ request, pathname, next }) => {
   const started = Date.now();
@@ -27,7 +28,10 @@ const securityMiddleware = createMiddleware().server(async ({ request, pathname,
   let body: BodyInit | null = response.body;
   if (headers.get("content-type")?.includes("text/html")) {
     const { html, hashes } = await secureHtmlScripts(await response.text());
-    const cloudUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+    const cloudUrl =
+      (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
+      getServerEnv("SUPABASE_URL") ||
+      getServerEnv("VITE_SUPABASE_URL");
     let cloudOrigin = "";
     if (cloudUrl) {
       try {

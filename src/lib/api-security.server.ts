@@ -3,10 +3,10 @@ import {
   API_LIMITS,
   originAllowed,
   rateLimitResponse,
-  trustedGuestAddress,
 } from "./request-security";
+import { getServerEnv } from "./server-env";
 
-// In-memory rate-limit fallback when Supabase shared limiter is not configured.
+// Development-only in-memory rate-limit fallback when service role key is not configured locally.
 const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function consumeMemoryRateLimit(
@@ -32,20 +32,6 @@ function consumeMemoryRateLimit(
   return { allowed: true, retryAfter: 0 };
 }
 
-async function hashAddress(address: string): Promise<string> {
-  const secret = process.env["RATE_LIMIT_HMAC_SECRET"];
-  if (!secret) throw new Error("Limit identity unavailable");
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(address));
-  return [...new Uint8Array(signature)].map((v) => v.toString(16).padStart(2, "0")).join("");
-}
-
 export async function checkGenerationAccess(
   request: Request,
   path: keyof typeof API_LIMITS,
@@ -62,78 +48,65 @@ export async function checkGenerationAccess(
   const policy = API_LIMITS[path];
   if (Number(request.headers.get("content-length") ?? 0) > policy.bytes)
     return Response.json({ error: "Request is too large." }, { status: 413 });
+
+  const authorization = request.headers.get("authorization");
+  if (!authorization) {
+    return Response.json(
+      { error: "Authentication required. Sign in to use studio tools." },
+      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="ScriptForge"' } },
+    );
+  }
+  if (!/^Bearer [A-Za-z0-9._-]+$/.test(authorization) || authorization.length > 8192) {
+    return Response.json({ error: "Invalid session." }, { status: 401 });
+  }
+
   try {
-    let subject: string;
-    let authenticated = false;
-    const authorization = request.headers.get("authorization");
-    if (authorization) {
-      if (!/^Bearer [A-Za-z0-9._-]+$/.test(authorization) || authorization.length > 8192)
-        return Response.json({ error: "Invalid session." }, { status: 401 });
-      const url = process.env["SUPABASE_URL"],
-        key = process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["SUPABASE_ANON_KEY"];
-      if (!url || !key) throw new Error("Auth unavailable");
-      const client = createClient(url, key, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: {
-          fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
-        },
-      });
-      const { data, error } = await client.auth.getUser(authorization.slice(7));
-      if (error || !data.user)
-        return Response.json({ error: "Session expired. Sign in again." }, { status: 401 });
-      subject = `user:${data.user.id}`;
-      authenticated = true;
-    } else {
-      const { isSupabaseAdminConfigured } = await import("@/integrations/supabase/client.server");
-      const canUseSharedLimiter =
-        isSupabaseAdminConfigured() && Boolean(process.env["RATE_LIMIT_HMAC_SECRET"]);
-      const address = trustedGuestAddress(request, import.meta.env.DEV);
-      if (!canUseSharedLimiter) {
-        const fallbackAddr =
-          address ??
-          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-          "local-guest";
-        const fallbackSubject = `guest:${fallbackAddr}`;
-        for (const [windowSeconds, limit, suffix] of [
-          [60, policy.guest, "minute"],
-          [86400, policy.dailyGuest, "day"],
-        ] as const) {
-          const check = consumeMemoryRateLimit(
-            fallbackSubject,
-            `${path}:${suffix}`,
-            windowSeconds,
-            limit,
-          );
-          if (!check.allowed) return rateLimitResponse(check.retryAfter);
-        }
-        return null;
-      }
-      if (!address)
-        return Response.json(
-          { error: "Guest access is temporarily unavailable. Please sign in or retry later." },
-          { status: 503 },
-        );
-      subject = `ip:${await hashAddress(address)}`;
+    const url = getServerEnv("SUPABASE_URL") ?? getServerEnv("VITE_SUPABASE_URL");
+    const key =
+      getServerEnv("SUPABASE_PUBLISHABLE_KEY") ??
+      getServerEnv("SUPABASE_ANON_KEY") ??
+      getServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ??
+      getServerEnv("VITE_SUPABASE_ANON_KEY");
+    if (!url || !key) throw new Error("Auth unavailable");
+
+    const client = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(8000) }),
+      },
+    });
+    const { data, error } = await client.auth.getUser(authorization.slice(7));
+    if (error || !data.user) {
+      return Response.json({ error: "Session expired. Sign in again." }, { status: 401 });
     }
+
+    const subject = `user:${data.user.id}`;
     const { isSupabaseAdminConfigured, supabaseAdmin } = await import(
       "@/integrations/supabase/client.server"
     );
     if (!isSupabaseAdminConfigured()) {
+      if (!import.meta.env.DEV) {
+        return Response.json(
+          { error: "Request protection is not configured on this server." },
+          { status: 503 },
+        );
+      }
       for (const [windowSeconds, limit, suffix] of [
-        [60, authenticated ? policy.user : policy.guest, "minute"],
-        [86400, authenticated ? policy.dailyUser : policy.dailyGuest, "day"],
+        [60, policy.user, "minute"],
+        [86400, policy.dailyUser, "day"],
       ] as const) {
         const check = consumeMemoryRateLimit(subject, `${path}:${suffix}`, windowSeconds, limit);
         if (!check.allowed) return rateLimitResponse(check.retryAfter);
       }
       return null;
     }
+
     // Privileged access is confined to counters. It never reads user data.
     for (const [windowSeconds, limit, suffix] of [
-      [60, authenticated ? policy.user : policy.guest, "minute"],
-      [86400, authenticated ? policy.dailyUser : policy.dailyGuest, "day"],
+      [60, policy.user, "minute"],
+      [86400, policy.dailyUser, "day"],
     ] as const) {
-      const { data, error } = await supabaseAdmin
+      const { data: limitRows, error: limitError } = await supabaseAdmin
         .rpc("consume_shared_rate_limit", {
           p_subject: subject,
           p_bucket: `${path}:${suffix}`,
@@ -141,8 +114,8 @@ export async function checkGenerationAccess(
           p_limit: limit,
         })
         .abortSignal(AbortSignal.timeout(8000));
-      const row = data?.[0];
-      if (error || !row) throw new Error("Limit check unavailable");
+      const row = limitRows?.[0];
+      if (limitError || !row) throw new Error("Limit check unavailable");
       if (!row.allowed) return rateLimitResponse(row.retry_after);
     }
     return null;

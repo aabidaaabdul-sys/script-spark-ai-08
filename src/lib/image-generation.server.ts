@@ -2,6 +2,7 @@
  * ImageGenerationService — direct provider abstraction using OPENAI_API_KEY.
  * Swap via IMAGE_PROVIDER / IMAGE_MODEL env vars without touching routes or UI.
  */
+import { getServerEnv } from "./server-env";
 
 export type ImageRequest = {
   prompt: string;
@@ -126,11 +127,11 @@ class OpenAIImageProvider implements ImageProvider {
 }
 
 export function getImageService(): ImageProvider {
-  const provider = (process.env["IMAGE_PROVIDER"] || "openai").trim().toLowerCase();
+  const provider = (getServerEnv("IMAGE_PROVIDER") || "openai").toLowerCase();
   if (provider === "openai" || provider === "") {
-    const key = process.env["OPENAI_API_KEY"]?.trim();
+    const key = getServerEnv("OPENAI_API_KEY");
     if (!key) throw new ImageGenError("Image service is not configured.", 500);
-    const model = normalizeOpenAIImageModel(process.env["IMAGE_MODEL"]);
+    const model = normalizeOpenAIImageModel(getServerEnv("IMAGE_MODEL"));
     return new OpenAIImageProvider(key, model);
   }
   throw new ImageGenError("Image generation is temporarily unavailable.", 500);

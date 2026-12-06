@@ -126,8 +126,7 @@ export function originAllowed(request: Request): boolean {
   if (origin === null) return true;
   const reqOrigin = new URL(request.url).origin;
   if (origin === reqOrigin) return true;
-  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const hostHeader = forwardedHost || request.headers.get("host")?.trim();
+  const hostHeader = request.headers.get("host")?.trim();
   if (!hostHeader) return false;
   try {
     const parsedOrigin = new URL(origin);

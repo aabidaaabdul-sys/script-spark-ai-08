@@ -12,10 +12,10 @@ export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s["next"]) }),
   head: () => ({
     meta: [
-      { title: "Google Sign In — ScriptForge" },
-      { name: "description", content: "Optional Google sign-in for private cloud projects and authorized agent access." },
-      { property: "og:title", content: "Google Sign In — ScriptForge" },
-      { property: "og:description", content: "Connect your Google account to save private projects." },
+      { title: "Sign In — ScriptForge" },
+      { name: "description", content: "Sign in with Google to access ScriptForge Studio and private cloud projects." },
+      { property: "og:title", content: "Sign In — ScriptForge" },
+      { property: "og:description", content: "Authenticate with Google to access your private ScriptForge studio." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -59,20 +59,20 @@ function AuthPage() {
     } catch {
       /* ignore */
     }
-    const dest = next !== "/" ? next : oauthReturnPath(stored ?? "/projects");
+    const dest = next !== "/" ? next : oauthReturnPath(stored ?? "/");
     void navigate({ to: dest as never, replace: true });
   }, [loading, navigate, next, user]);
 
   async function signIn() {
     if (!cloudConfigured) {
-      setError("Cloud sign-in is not configured in this environment. You can continue using the studio locally.");
+      setError("Authentication service is not configured in this deployment. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY before signing in.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
       try {
-        sessionStorage.setItem(PENDING_NEXT_KEY, next === "/" ? "/projects" : next);
+        sessionStorage.setItem(PENDING_NEXT_KEY, next);
       } catch {
         /* ignore */
       }
@@ -83,9 +83,16 @@ function AuthPage() {
         },
       });
       if (oauthError) throw oauthError;
-      if (!data?.url) setBusy(false);
-    } catch {
-      setError("Google sign-in could not finish. Please retry.");
+      if (!data?.url) {
+        setError("Google sign-in did not return a valid authorization redirect.");
+        setBusy(false);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim().slice(0, 220)
+          : "Google sign-in could not finish. Please retry.";
+      setError(message);
       setBusy(false);
     }
   }
@@ -93,13 +100,15 @@ function AuthPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-spotlight px-4 py-10">
       <div className="w-full max-w-md space-y-5 rounded-lg border border-border/60 bg-card/90 p-6 shadow-elevated">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to studio
-        </Link>
+        {user && (
+          <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Continue to studio
+          </Link>
+        )}
         <h1 className="font-display text-2xl font-semibold text-foreground">Sign in to ScriptForge</h1>
         <p className="text-sm text-muted-foreground">
-          Your browser drafts stay on this device until you choose to save them to your account.
+          Sign in with your Google account to access screenplay generation, voiceovers, dubbing, storyboards, and private cloud projects.
         </p>
         <Button
           variant="outline"
@@ -120,8 +129,8 @@ function AuthPage() {
           Continue with Google
         </Button>
         {!cloudConfigured && (
-          <p className="text-xs text-muted-foreground">
-            Cloud accounts are not configured in this environment. The local studio works without signing in.
+          <p role="status" className="text-xs text-amber-400">
+            Authentication service is not configured in this deployment. Configure Supabase project environment variables before signing in.
           </p>
         )}
         {error && (

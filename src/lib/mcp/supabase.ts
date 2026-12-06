@@ -5,11 +5,17 @@ import type { Database } from "@/integrations/supabase/types";
 type RuntimeGlobals = typeof globalThis & {
   Deno?: { env?: { get?: (name: string) => string | undefined } };
   process?: { env?: Record<string, string | undefined> };
+  __env__?: Record<string, unknown>;
 };
 
 function runtimeEnv(name: string): string | undefined {
   const runtime = globalThis as RuntimeGlobals;
-  return runtime.Deno?.env?.get?.(name) ?? runtime.process?.env?.[name];
+  const cfVal = runtime.__env__?.[name];
+  return (
+    runtime.Deno?.env?.get?.(name) ??
+    runtime.process?.env?.[name] ??
+    (typeof cfVal === "string" ? cfVal : undefined)
+  );
 }
 
 function configuredEnv(names: readonly string[]): string | undefined {

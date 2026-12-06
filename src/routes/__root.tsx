@@ -3,6 +3,8 @@ import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/r
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/hooks/useAuth";
+import { hydratePublicSupabaseConfig } from "@/integrations/supabase/client";
+import { getServerEnv } from "@/lib/server-env";
 
 import appCss from "../styles.css?url";
 
@@ -29,6 +31,26 @@ function NotFoundComponent() {
 }
 
 export const Route = createRootRoute({
+  loader: () => {
+    const publicUrl =
+      (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
+      (typeof window === "undefined"
+        ? getServerEnv("SUPABASE_URL") || getServerEnv("VITE_SUPABASE_URL")
+        : undefined);
+    const publicKey =
+      (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
+      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
+      (typeof window === "undefined"
+        ? getServerEnv("SUPABASE_PUBLISHABLE_KEY") ||
+          getServerEnv("SUPABASE_ANON_KEY") ||
+          getServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
+          getServerEnv("VITE_SUPABASE_ANON_KEY")
+        : undefined);
+    if (publicUrl && publicKey) {
+      hydratePublicSupabaseConfig({ url: publicUrl, key: publicKey });
+    }
+    return { publicUrl: publicUrl ?? "", publicKey: publicKey ?? "" };
+  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -77,6 +99,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const [queryClient] = useState(() => new QueryClient());
+  const data = Route.useLoaderData();
+  if (data?.publicUrl && data?.publicKey) {
+    hydratePublicSupabaseConfig({ url: data.publicUrl, key: data.publicKey });
+  }
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

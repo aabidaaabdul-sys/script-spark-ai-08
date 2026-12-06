@@ -1,4 +1,5 @@
 import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/request-security";
+import { getServerEnv } from "@/lib/server-env";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -300,7 +301,7 @@ export const Route = createFileRoute("/api/voice")({
     handlers: {
       POST: async ({ request }) => {
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/voice"].timeout)]);
-        const apiKey = process.env.ELEVENLABS_API_KEY;
+        const apiKey = getServerEnv("ELEVENLABS_API_KEY");
         if (!apiKey) {
           return new Response(
             JSON.stringify({ error: "Voice studio is not configured." }),
