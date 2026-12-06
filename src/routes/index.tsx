@@ -7,18 +7,18 @@ export const Route = createFileRoute("/")({
     meta: [
       {
         title:
-          "ScriptForge — Rough Hinglish to Professional English Scripts",
+          "ScriptForge — Multilingual English Screenplay Studio",
       },
       {
         name: "description",
         content:
-          "Convert rough Hinglish or broken English into polished screenplays, voiceovers, dubbed audio, and visual storyboards.",
+          "Turn rough scripts in your language into professional English screenplays with original-language meaning, voiceovers, dubbing and visual storyboards.",
       },
-      { property: "og:title", content: "ScriptForge" },
+      { property: "og:title", content: "ScriptForge — Multilingual Screenplay Studio" },
       {
         property: "og:description",
         content:
-          "Convert rough Hinglish into cinematic English screenplays, dubbed audio, and visual storyboards.",
+          "Create cinematic English screenplays and natural original-language meaning from multilingual story ideas, with voice, dubbing and storyboard tools.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

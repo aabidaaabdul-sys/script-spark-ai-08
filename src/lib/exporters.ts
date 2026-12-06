@@ -16,6 +16,8 @@
  */
 
 import { jsPDF } from "jspdf";
+import { isRtlLanguage } from "./script-language";
+import { renderUnicodePdf } from "./unicode-pdf";
 import {
   Document,
   Packer,
@@ -28,7 +30,7 @@ import {
   LevelFormat,
 } from "docx";
 
-export type ExportLang = "english" | "hinglish" | "hindi" | "urdu";
+export type ExportLang = string;
 export type ExportSource = "english" | "meaning" | "both";
 
 export interface ExportInputs {
@@ -58,7 +60,7 @@ function triggerDownload(blob: Blob, filename: string) {
 
 function pickContent(inputs: ExportInputs): { text: string; isRTL: boolean } {
   const { englishScript, meaningScript, meaningLang, source } = inputs;
-  const isRTL = source !== "english" && meaningLang === "urdu";
+  const isRTL = source !== "english" && isRtlLanguage(meaningLang);
   if (source === "english") return { text: englishScript, isRTL: false };
   if (source === "meaning") return { text: meaningScript, isRTL };
   // both
@@ -286,7 +288,7 @@ export async function exportDOCX(inputs: ExportInputs) {
 }
 
 function buildDocxSections(inputs: ExportInputs) {
-  const isRTL = inputs.source !== "english" && inputs.meaningLang === "urdu";
+  const isRTL = inputs.source !== "english" && isRtlLanguage(inputs.meaningLang);
   const blocks: Paragraph[] = [];
 
   blocks.push(
@@ -440,7 +442,7 @@ function formatScreenplayLine(line: string, rtl: boolean): Paragraph {
  * UTF-8 string — modern PDF readers will substitute glyphs. For perfect
  * Devanagari/Nasta'liq rendering, users should prefer DOCX/TXT.
  */
-export function exportPDF(inputs: ExportInputs) {
+export async function exportPDF(inputs: ExportInputs) {
   const { text, isRTL } = pickContent(inputs);
 
   const doc = new jsPDF({
@@ -448,6 +450,11 @@ export function exportPDF(inputs: ExportInputs) {
     format: "letter",
     compress: true,
   });
+  if (/[^\u0000-\u00ff]/u.test(text)) {
+    await renderUnicodePdf(doc, text, isRTL);
+    doc.save(`${fileBase(inputs.mode, inputs.source)}.pdf`);
+    return;
+  }
 
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();

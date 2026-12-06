@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-type Lang = "hinglish" | "hindi" | "urdu" | "english";
+type Lang = string;
 
 export type ChatMsg = {
   id: string;
