@@ -599,7 +599,11 @@ export function ScriptForgeWorkspace() {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => void signOut()}
+            onClick={() => {
+              void signOut().catch((err) => {
+                toast.error(err instanceof Error ? err.message : "Sign-out could not finish.");
+              });
+            }}
             className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
             aria-label="Sign out"
           >

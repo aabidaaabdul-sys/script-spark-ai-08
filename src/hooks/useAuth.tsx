@@ -95,6 +95,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
     const { error } = await supabase.auth.signOut();
     if (error) throw new Error("Sign-out could not finish. Please retry.");
+    try {
+      sessionStorage.removeItem("scriptforge.cloudProject.v1");
+      sessionStorage.removeItem("scriptforge.oauth.next");
+    } catch {
+      /* ignore */
+    }
     setUser(null);
     setProfile(null);
     await router.navigate({ to: "/auth", search: { next: "/" }, replace: true });

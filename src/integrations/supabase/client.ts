@@ -27,10 +27,26 @@ export function hydratePublicSupabaseConfig(config: {
   }
 }
 
+function readDomHydratedSupabaseConfig(): { url?: string; key?: string } {
+  if (typeof document === "undefined") return {};
+  try {
+    const el = document.getElementById("scriptforge-public-config");
+    if (!el?.textContent) return {};
+    const parsed = JSON.parse(el.textContent) as { url?: unknown; key?: unknown };
+    return {
+      url: typeof parsed.url === "string" ? parsed.url : undefined,
+      key: typeof parsed.key === "string" ? parsed.key : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function readSupabaseConfig(): ResolvedPublicSupabaseConfig {
   const runtimeEnv = (
     globalThis as { __env__?: Record<string, unknown> }
   ).__env__;
+  const domConfig = readDomHydratedSupabaseConfig();
   const serverUrl =
     (typeof process !== "undefined" ? process.env.SUPABASE_URL : undefined) ||
     (typeof runtimeEnv?.SUPABASE_URL === "string"
@@ -56,8 +72,8 @@ function readSupabaseConfig(): ResolvedPublicSupabaseConfig {
     buildUrl: import.meta.env.VITE_SUPABASE_URL,
     buildProjectId: import.meta.env.VITE_SUPABASE_PROJECT_ID,
     buildKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
-    hydratedUrl: hydratedPublicConfig.url,
-    hydratedKey: hydratedPublicConfig.key,
+    hydratedUrl: hydratedPublicConfig.url ?? domConfig.url,
+    hydratedKey: hydratedPublicConfig.key ?? domConfig.key,
     runtimeUrl: serverUrl,
     runtimeProjectId: serverProjectId,
     runtimeKey: serverKey,

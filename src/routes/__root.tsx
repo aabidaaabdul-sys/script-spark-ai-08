@@ -91,13 +91,31 @@ export const Route = createRootRoute({
   notFoundComponent: NotFoundComponent,
 });
 
+function serializePublicConfig(publicUrl?: string, publicKey?: string): string | null {
+  if (!publicUrl || !publicKey) return null;
+  return JSON.stringify({ url: publicUrl, key: publicKey })
+    .replace(/\0/g, "\\u0000")
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+}
+
 function RootShell({ children }: { children: React.ReactNode }) {
+  const data = Route.useLoaderData();
+  const serializedConfig = serializePublicConfig(data?.publicUrl, data?.publicKey);
   return (
     <html lang="en">
       <head>
         <HeadContent />
       </head>
       <body>
+        {serializedConfig ? (
+          <script
+            id="scriptforge-public-config"
+            type="application/json"
+            dangerouslySetInnerHTML={{ __html: serializedConfig }}
+          />
+        ) : null}
         {children}
         <Scripts />
       </body>

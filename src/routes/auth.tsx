@@ -47,9 +47,14 @@ function AuthPage() {
       return;
     }
     if (searchParams.has("code")) {
-      setBusy(true);
+      if (!loading && !user) {
+        setBusy(false);
+        setError((prev) => prev ?? "Google sign-in could not finish verifying your session. Please try again.");
+      } else if (loading) {
+        setBusy(true);
+      }
     }
-  }, []);
+  }, [loading, user]);
 
   useEffect(() => {
     if (loading || !user) return;

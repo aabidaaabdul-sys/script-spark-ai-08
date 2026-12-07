@@ -2,7 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { checkGenerationAccess } from "./api-security.server";
 import { originAllowed } from "./request-security";
-import { getServerEnv, getValidatedServerSupabaseUrl } from "./server-env";
+import {
+  getServerEnv,
+  getValidatedServerSupabaseProjectRef,
+  getValidatedServerSupabaseUrl,
+} from "./server-env";
+import { resolvePublicSupabaseConfig, TARGET_SUPABASE_PROJECT_ID, TARGET_SUPABASE_URL } from "./supabase-env";
 
 describe("mandatory API authentication and server env security", () => {
   it("rejects unauthenticated requests to protected AI routes with HTTP 401", async () => {
@@ -65,6 +70,32 @@ describe("mandatory API authentication and server env security", () => {
     g.__env__ = { SUPABASE_URL: "https://qtynrzsmfauvxxnqfmgg.supabase.co" };
     try {
       assert.throws(() => getValidatedServerSupabaseUrl(), /qtynrzsmfauvxxnqfmgg/);
+    } finally {
+      g.__env__ = previous;
+    }
+  });
+
+  it("resolves frontend and server helpers to identical target Supabase project gxmpbmxddvdxjwtdfrxv", () => {
+    const g = globalThis as { __env__?: Record<string, unknown> };
+    const previous = g.__env__;
+    g.__env__ = {
+      SUPABASE_PROJECT_ID: TARGET_SUPABASE_PROJECT_ID,
+      SUPABASE_URL: TARGET_SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only",
+    };
+    try {
+      const serverUrl = getValidatedServerSupabaseUrl();
+      const serverRef = getValidatedServerSupabaseProjectRef();
+      const clientResolved = resolvePublicSupabaseConfig({
+        runtimeProjectId: serverRef,
+        runtimeUrl: serverUrl,
+        runtimeKey: getServerEnv("SUPABASE_PUBLISHABLE_KEY"),
+      });
+      assert.equal(serverUrl, TARGET_SUPABASE_URL);
+      assert.equal(serverRef, TARGET_SUPABASE_PROJECT_ID);
+      assert.equal(clientResolved.configured, true);
+      assert.equal(clientResolved.projectId, serverRef);
+      assert.equal(clientResolved.url, serverUrl);
     } finally {
       g.__env__ = previous;
     }

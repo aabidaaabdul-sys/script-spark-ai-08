@@ -218,7 +218,16 @@ function CloudProjectsPage() {
               {cleaning && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               Clean Orphan Storage
             </Button>
-            <Button size="sm" variant="ghost" onClick={signOut} className="gap-1.5 text-xs">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                void signOut().catch((err) => {
+                  toast.error(err instanceof Error ? err.message : "Sign-out could not finish.");
+                });
+              }}
+              className="gap-1.5 text-xs"
+            >
               <LogOut className="h-3.5 w-3.5" /> Sign Out
             </Button>
           </div>
