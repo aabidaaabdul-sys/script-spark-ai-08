@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   assertValidSupabaseTarget,
   extractSupabaseProjectRef,
+  findForbiddenClientSecretEnv,
   resolvePublicSupabaseConfig,
   TARGET_SUPABASE_PROJECT_ID,
   TARGET_SUPABASE_URL,
@@ -19,7 +20,7 @@ describe("Supabase environment guard and build/runtime resolution", () => {
     assert.equal(extractSupabaseProjectRef("  "), undefined);
   });
 
-  it("blocks the retired qtynrzsmfauvxxnqfmgg project everywhere", () => {
+  it("blocks the retired qtynrzsmfauvxxnqfmgg project everywhere and reports the source", () => {
     const blockedCases = [
       { buildUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", runtimeKey: "sb_publishable_test" },
       { buildProjectId: "qtynrzsmfauvxxnqfmgg", buildUrl: TARGET_SUPABASE_URL, buildKey: "sb_publishable_test" },
@@ -38,9 +39,14 @@ describe("Supabase environment guard and build/runtime resolution", () => {
     assert.throws(
       () =>
         assertValidSupabaseTarget([
-          { name: "VITE_SUPABASE_URL", value: "https://qtynrzsmfauvxxnqfmgg.supabase.co", kind: "url" },
+          {
+            name: "VITE_SUPABASE_PROJECT_ID",
+            value: "qtynrzsmfauvxxnqfmgg",
+            kind: "projectId",
+            source: 'Cloudflare Workers Builds "Build variables and secrets"',
+          },
         ]),
-      /Blocked retired Supabase project "qtynrzsmfauvxxnqfmgg"/,
+      /Blocked retired Supabase project "qtynrzsmfauvxxnqfmgg" in VITE_SUPABASE_PROJECT_ID \(source: Cloudflare Workers Builds "Build variables and secrets"\)/,
     );
   });
 
@@ -58,6 +64,30 @@ describe("Supabase environment guard and build/runtime resolution", () => {
           { name: "SUPABASE_URL", value: "http://gxmpbmxddvdxjwtdfrxv.supabase.co", kind: "url" },
         ]),
       /must use HTTPS/,
+    );
+  });
+
+  it("blocks private credentials and secret prefixes in VITE_* client variables", () => {
+    assert.match(
+      findForbiddenClientSecretEnv({ VITE_SUPABASE_SERVICE_ROLE_KEY: "anything" }) ?? "",
+      /Forbidden private credential variable "VITE_SUPABASE_SERVICE_ROLE_KEY"/,
+    );
+    assert.match(
+      findForbiddenClientSecretEnv({ VITE_SUPABASE_PUBLISHABLE_KEY: "sb_secret_not_allowed" }) ?? "",
+      /Forbidden private credential format/,
+    );
+    assert.match(
+      findForbiddenClientSecretEnv({ VITE_SUPABASE_DB: "postgresql://user:pass@host/db" }) ?? "",
+      /Forbidden private credential format/,
+    );
+    assert.equal(
+      findForbiddenClientSecretEnv({
+        VITE_SUPABASE_PROJECT_ID: TARGET_SUPABASE_PROJECT_ID,
+        VITE_SUPABASE_URL: TARGET_SUPABASE_URL,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only",
+        SUPABASE_SERVICE_ROLE_KEY: "sb_secret_server_only",
+      }),
+      null,
     );
   });
 

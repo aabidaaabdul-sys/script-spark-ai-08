@@ -57,17 +57,23 @@ export function extractSupabaseProjectRef(value?: string): string | undefined {
 }
 
 export function findSupabaseConfigViolation(
-  entries: ReadonlyArray<{ name: string; value?: string; kind: "url" | "projectId" | "text" }>,
+  entries: ReadonlyArray<{
+    name: string;
+    value?: string;
+    kind: "url" | "projectId" | "text";
+    source?: string;
+  }>,
 ): { blockedLegacy: boolean; message: string } | null {
   for (const entry of entries) {
     const trimmed = clean(entry.value);
     if (!trimmed) continue;
+    const sourceSuffix = entry.source ? ` (source: ${entry.source})` : "";
     const lower = trimmed.toLowerCase();
     for (const forbidden of FORBIDDEN_SUPABASE_PROJECT_IDS) {
       if (lower.includes(forbidden)) {
         return {
           blockedLegacy: true,
-          message: `Blocked retired Supabase project "${forbidden}" in ${entry.name}. Configure target project "${TARGET_SUPABASE_PROJECT_ID}" (${TARGET_SUPABASE_URL}) instead.`,
+          message: `Blocked retired Supabase project "${forbidden}" in ${entry.name}${sourceSuffix}. Configure target project "${TARGET_SUPABASE_PROJECT_ID}" (${TARGET_SUPABASE_URL}) instead.`,
         };
       }
     }
@@ -75,7 +81,7 @@ export function findSupabaseConfigViolation(
       if (lower !== TARGET_SUPABASE_PROJECT_ID) {
         return {
           blockedLegacy: false,
-          message: `Invalid Supabase project ID "${trimmed}" in ${entry.name}. Expected "${TARGET_SUPABASE_PROJECT_ID}".`,
+          message: `Invalid Supabase project ID "${trimmed}" in ${entry.name}${sourceSuffix}. Expected "${TARGET_SUPABASE_PROJECT_ID}".`,
         };
       }
     } else if (entry.kind === "url") {
@@ -85,20 +91,20 @@ export function findSupabaseConfigViolation(
       } catch {
         return {
           blockedLegacy: false,
-          message: `Invalid Supabase URL format in ${entry.name}. Expected "${TARGET_SUPABASE_URL}".`,
+          message: `Invalid Supabase URL format in ${entry.name}${sourceSuffix}. Expected "${TARGET_SUPABASE_URL}".`,
         };
       }
       if (parsed.protocol !== "https:") {
         return {
           blockedLegacy: false,
-          message: `Supabase URL in ${entry.name} must use HTTPS (${TARGET_SUPABASE_URL}).`,
+          message: `Supabase URL in ${entry.name}${sourceSuffix} must use HTTPS (${TARGET_SUPABASE_URL}).`,
         };
       }
       const ref = extractSupabaseProjectRef(trimmed);
       if (ref && ref !== TARGET_SUPABASE_PROJECT_ID) {
         return {
           blockedLegacy: false,
-          message: `Unexpected Supabase project "${ref}" in ${entry.name}. Expected "${TARGET_SUPABASE_PROJECT_ID}".`,
+          message: `Unexpected Supabase project "${ref}" in ${entry.name}${sourceSuffix}. Expected "${TARGET_SUPABASE_PROJECT_ID}".`,
         };
       }
     }
@@ -106,8 +112,38 @@ export function findSupabaseConfigViolation(
   return null;
 }
 
+const FORBIDDEN_VITE_KEY_NAME_RE =
+  /(SERVICE_ROLE|PRIVATE|SECRET|PASSWORD|DB_URL|DATABASE_URL|OPENAI_API_KEY|ELEVENLABS_API_KEY|LOVABLE_API_KEY)/i;
+const FORBIDDEN_VITE_VALUE_RE =
+  /^(?:sb_secret_|postgres(?:ql)?:\/\/|sk-proj-|sk-ant-|sk_live_)/i;
+
+export function findForbiddenClientSecretEnv(
+  env: Record<string, string | undefined>,
+  sourceResolver?: (key: string) => string | undefined,
+): string | null {
+  for (const [key, raw] of Object.entries(env)) {
+    if (!key.startsWith("VITE_")) continue;
+    const value = clean(raw);
+    if (!value) continue;
+    const source = sourceResolver?.(key);
+    const sourceSuffix = source ? ` (source: ${source})` : "";
+    if (FORBIDDEN_VITE_KEY_NAME_RE.test(key)) {
+      return `Forbidden private credential variable "${key}"${sourceSuffix}. Never expose service-role keys, database passwords, or private API keys via VITE_* variables.`;
+    }
+    if (FORBIDDEN_VITE_VALUE_RE.test(value)) {
+      return `Forbidden private credential format detected in "${key}"${sourceSuffix}. Only public publishable keys may be exposed via VITE_* variables.`;
+    }
+  }
+  return null;
+}
+
 export function assertValidSupabaseTarget(
-  entries: ReadonlyArray<{ name: string; value?: string; kind: "url" | "projectId" | "text" }>,
+  entries: ReadonlyArray<{
+    name: string;
+    value?: string;
+    kind: "url" | "projectId" | "text";
+    source?: string;
+  }>,
 ): void {
   const violation = findSupabaseConfigViolation(entries);
   if (violation) {

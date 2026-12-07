@@ -4,11 +4,14 @@
 //     componentTagger (dev-only), VITE_* env injection, @ path alias, React/TanStack dedupe,
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... } }) if needed.
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
 import { loadEnv, type ConfigEnv, type Plugin, type UserConfig } from "vite";
 import {
   assertValidSupabaseTarget,
+  findForbiddenClientSecretEnv,
   findSupabaseConfigViolation,
   resolvePublicSupabaseConfig,
 } from "./src/lib/supabase-env";
@@ -25,27 +28,92 @@ const SUPABASE_ENV_KEYS = [
   "SUPABASE_SERVICE_ROLE_KEY",
 ] as const;
 
+function parseDotEnvFile(filePath: string): Record<string, string> {
+  if (!fs.existsSync(filePath)) return {};
+  const parsed: Record<string, string> = {};
+  for (const rawLine of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eqIdx = line.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+function readDiskEnvSources(mode: string, rootDir = process.cwd()) {
+  const candidates = [".env", ".env.local", `.env.${mode}`, `.env.${mode}.local`];
+  const values: Record<string, string> = {};
+  const sources: Record<string, string> = {};
+  for (const filename of candidates) {
+    const parsed = parseDotEnvFile(path.join(rootDir, filename));
+    for (const [k, v] of Object.entries(parsed)) {
+      values[k] = v;
+      sources[k] = filename;
+    }
+  }
+  return { values, sources };
+}
+
+function describeProcessEnvSource(): string {
+  if (process.env.WORKERS_CI === "1") {
+    return 'process environment (Cloudflare Workers Builds "Build variables and secrets")';
+  }
+  if (process.env.CF_PAGES === "1") {
+    return "process environment (Cloudflare Pages CI build variables)";
+  }
+  if (process.env.GITHUB_ACTIONS === "true") {
+    return "process environment (GitHub Actions workflow env/vars)";
+  }
+  return "process environment (CI/shell env)";
+}
+
 function sanitizeOrRejectSupabaseEnv(mode: string) {
-  const fileVite = loadEnv(mode, process.cwd(), "VITE_");
+  const disk = readDiskEnvSources(mode, process.cwd());
   const isStrictCiBuild =
     process.env.WORKERS_CI === "1" ||
     process.env.CF_PAGES === "1" ||
     process.env.GITHUB_ACTIONS === "true" ||
     process.env.STRICT_SUPABASE_BUILD_ENV === "1";
 
-  const entries = [
-    { name: "VITE_SUPABASE_PROJECT_ID", value: process.env.VITE_SUPABASE_PROJECT_ID ?? fileVite.VITE_SUPABASE_PROJECT_ID, kind: "projectId" as const },
-    { name: "VITE_SUPABASE_URL", value: process.env.VITE_SUPABASE_URL ?? fileVite.VITE_SUPABASE_URL, kind: "url" as const },
-    { name: "SUPABASE_PROJECT_ID", value: process.env.SUPABASE_PROJECT_ID, kind: "projectId" as const },
-    { name: "SUPABASE_URL", value: process.env.SUPABASE_URL, kind: "url" as const },
+  const secretError = findForbiddenClientSecretEnv(
+    { ...disk.values, ...process.env },
+    (k) => (process.env[k] ? describeProcessEnvSource() : disk.sources[k]),
+  );
+  if (secretError) {
+    throw new Error(secretError);
+  }
+
+  // Always reject legacy/invalid Supabase references stored in committed or local .env* files
+  assertValidSupabaseTarget([
+    { name: "VITE_SUPABASE_PROJECT_ID", value: disk.values.VITE_SUPABASE_PROJECT_ID, kind: "projectId", source: disk.sources.VITE_SUPABASE_PROJECT_ID },
+    { name: "VITE_SUPABASE_URL", value: disk.values.VITE_SUPABASE_URL, kind: "url", source: disk.sources.VITE_SUPABASE_URL },
+    { name: "SUPABASE_PROJECT_ID", value: disk.values.SUPABASE_PROJECT_ID, kind: "projectId", source: disk.sources.SUPABASE_PROJECT_ID },
+    { name: "SUPABASE_URL", value: disk.values.SUPABASE_URL, kind: "url", source: disk.sources.SUPABASE_URL },
+  ]);
+
+  const procSource = describeProcessEnvSource();
+  const procEntries = [
+    { name: "VITE_SUPABASE_PROJECT_ID", value: process.env.VITE_SUPABASE_PROJECT_ID, kind: "projectId" as const, source: procSource },
+    { name: "VITE_SUPABASE_URL", value: process.env.VITE_SUPABASE_URL, kind: "url" as const, source: procSource },
+    { name: "SUPABASE_PROJECT_ID", value: process.env.SUPABASE_PROJECT_ID, kind: "projectId" as const, source: procSource },
+    { name: "SUPABASE_URL", value: process.env.SUPABASE_URL, kind: "url" as const, source: procSource },
   ];
 
-  const violation = findSupabaseConfigViolation(entries);
+  const violation = findSupabaseConfigViolation(procEntries);
   if (violation) {
     if (isStrictCiBuild) {
-      assertValidSupabaseTarget(entries);
+      assertValidSupabaseTarget(procEntries);
     }
-    console.warn(`[ScriptCraft env] ${violation.message} Stripping legacy sandbox Supabase variables from build environment.`);
+    console.warn(`[ScriptCraft env] ${violation.message} Stripping legacy sandbox Supabase variables from local build environment.`);
     for (const key of SUPABASE_ENV_KEYS) {
       delete process.env[key];
     }
@@ -59,14 +127,25 @@ function supabaseEnvGuardPlugin(): Plugin {
     configResolved(config) {
       if (checked) return;
       checked = true;
-      const loadedVite = loadEnv(config.mode, config.root || process.cwd(), "VITE_");
+      const rootDir = config.root || process.cwd();
+      const disk = readDiskEnvSources(config.mode, rootDir);
+      const loadedVite = loadEnv(config.mode, rootDir, "VITE_");
       const env = { ...process.env, ...loadedVite };
+      const sourceFor = (k: string) =>
+        process.env[k] ? describeProcessEnvSource() : disk.sources[k] ?? "vite config";
+
+      const secretError = findForbiddenClientSecretEnv(env, sourceFor);
+      if (secretError) {
+        throw new Error(secretError);
+      }
+
       assertValidSupabaseTarget([
-        { name: "VITE_SUPABASE_PROJECT_ID", value: env.VITE_SUPABASE_PROJECT_ID, kind: "projectId" },
-        { name: "VITE_SUPABASE_URL", value: env.VITE_SUPABASE_URL, kind: "url" },
-        { name: "SUPABASE_PROJECT_ID", value: env.SUPABASE_PROJECT_ID, kind: "projectId" },
-        { name: "SUPABASE_URL", value: env.SUPABASE_URL, kind: "url" },
+        { name: "VITE_SUPABASE_PROJECT_ID", value: env.VITE_SUPABASE_PROJECT_ID, kind: "projectId", source: sourceFor("VITE_SUPABASE_PROJECT_ID") },
+        { name: "VITE_SUPABASE_URL", value: env.VITE_SUPABASE_URL, kind: "url", source: sourceFor("VITE_SUPABASE_URL") },
+        { name: "SUPABASE_PROJECT_ID", value: env.SUPABASE_PROJECT_ID, kind: "projectId", source: sourceFor("SUPABASE_PROJECT_ID") },
+        { name: "SUPABASE_URL", value: env.SUPABASE_URL, kind: "url", source: sourceFor("SUPABASE_URL") },
       ]);
+
       // Scrub any residual legacy project defines if an outer plugin injected them
       if (config.define) {
         for (const defineKey of Object.keys(config.define)) {
@@ -76,6 +155,7 @@ function supabaseEnvGuardPlugin(): Plugin {
           }
         }
       }
+
       const resolved = resolvePublicSupabaseConfig({
         buildProjectId: env.VITE_SUPABASE_PROJECT_ID,
         buildUrl: env.VITE_SUPABASE_URL,
@@ -84,6 +164,12 @@ function supabaseEnvGuardPlugin(): Plugin {
         runtimeUrl: env.SUPABASE_URL,
         runtimeKey: env.SUPABASE_PUBLISHABLE_KEY ?? env.SUPABASE_ANON_KEY,
       });
+
+      if (resolved.projectId) {
+        console.info(
+          `[ScriptCraft env] Resolved Supabase target project: ${resolved.projectId} (source: ${resolved.source}).`,
+        );
+      }
       if (!resolved.configured) {
         console.warn(
           `[ScriptCraft env] Public Supabase config is incomplete (${resolved.missingFields.join(", ")}). ` +
