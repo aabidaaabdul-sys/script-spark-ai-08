@@ -15,11 +15,6 @@ export const Route = createFileRoute("/.well-known/oauth-protected-resource")({
       ANY: createTanStackOAuthProtectedResourceMetadataHandler(loadMcp, {
         resourcePath: "/mcp",
         metadataPath: "/.well-known/oauth-protected-resource",
-        // Trusting X-Forwarded-Host/-Proto is safe on Lovable hosting only (its
-        // proxies overwrite both headers); remove these options behind other proxies.
-        trustForwardedHost: true,
-        forwardedHostTrustedByPlatform: true,
-        trustForwardedProto: true,
       }),
     },
   },
