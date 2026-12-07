@@ -17,4 +17,23 @@ describe("production script security", () => {
     assert.equal(secured.html, '<title>ScriptCraft</title><script>one();\ntwo();\n</script><script src="/app.js"></script>');
     assert.equal(secured.hashes.length, 1);
   });
+  it("repairs the production TanStack stream without changing its route IDs", async () => {
+    const source = 'self.$R={matches:[{id:"__root__\u0000"},{id:"/\u0000"}],ready:true};\r\n';
+    const hash = async (text: string) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
+    };
+    // HTML parsing replaces literal NULLs and normalizes newlines before CSP verification.
+    const browserParse = (text: string) => text.replace(/\r\n?/g, "\n").replace(/\u0000/g, "\uFFFD");
+    assert.notEqual(await hash(source), await hash(browserParse(source)));
+    const secured = await secureHtmlScripts(`<script data-tsr-stream-part="">${source}</script>`);
+    const content = secured.html.match(/<script[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(content);
+    assert.equal(secured.hashes[0], await hash(browserParse(content)));
+    const originalState: { $R?: unknown } = {};
+    const repairedState: { $R?: unknown } = {};
+    Function("self", source)(originalState);
+    Function("self", browserParse(content))(repairedState);
+    assert.deepEqual(repairedState.$R, originalState.$R);
+  });
 });

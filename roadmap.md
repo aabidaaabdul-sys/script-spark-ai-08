@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Production blank screen: live CSP/NULL-byte root cause reproduced; existing source repair and 86 regressions verified. Blocked on owner backend choice, successful automatic build, deployment approval, and fresh live verification; see HOMEPAGE-STARTUP-VERIFICATION.md.
 - [ ] Fix the production homepage startup error; reproduce CSP failure, regression-test the repair, and verify without bypassing browser security.
 - [ ] Upgrade multilingual input detection, English screenplay generation, and original-language meaning while preserving existing tools and security.
 - [ ] Run real generation checks in nine language cases, regression tests, responsive checks, and document verification and release status.
