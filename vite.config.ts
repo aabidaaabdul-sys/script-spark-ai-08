@@ -16,11 +16,14 @@ import {
   resolvePublicSupabaseConfig,
 } from "./src/lib/supabase-env";
 
-const SUPABASE_ENV_KEYS = [
+const VITE_SUPABASE_ENV_KEYS = [
   "VITE_SUPABASE_PROJECT_ID",
   "VITE_SUPABASE_URL",
   "VITE_SUPABASE_PUBLISHABLE_KEY",
   "VITE_SUPABASE_ANON_KEY",
+] as const;
+
+const SERVER_SUPABASE_ENV_KEYS = [
   "SUPABASE_PROJECT_ID",
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
@@ -101,20 +104,31 @@ function sanitizeOrRejectSupabaseEnv(mode: string) {
   ]);
 
   const procSource = describeProcessEnvSource();
-  const procEntries = [
+  const procViteEntries = [
     { name: "VITE_SUPABASE_PROJECT_ID", value: process.env.VITE_SUPABASE_PROJECT_ID, kind: "projectId" as const, source: procSource },
     { name: "VITE_SUPABASE_URL", value: process.env.VITE_SUPABASE_URL, kind: "url" as const, source: procSource },
+  ];
+  const procServerEntries = [
     { name: "SUPABASE_PROJECT_ID", value: process.env.SUPABASE_PROJECT_ID, kind: "projectId" as const, source: procSource },
     { name: "SUPABASE_URL", value: process.env.SUPABASE_URL, kind: "url" as const, source: procSource },
   ];
 
-  const violation = findSupabaseConfigViolation(procEntries);
-  if (violation) {
-    if (isStrictCiBuild) {
-      assertValidSupabaseTarget(procEntries);
+  if (isStrictCiBuild) {
+    assertValidSupabaseTarget([...procViteEntries, ...procServerEntries]);
+  }
+
+  const viteViolation = findSupabaseConfigViolation(procViteEntries);
+  if (viteViolation) {
+    console.warn(`[ScriptCraft env] ${viteViolation.message} Stripping legacy sandbox VITE_SUPABASE_* variables from local build environment.`);
+    for (const key of VITE_SUPABASE_ENV_KEYS) {
+      delete process.env[key];
     }
-    console.warn(`[ScriptCraft env] ${violation.message} Stripping legacy sandbox Supabase variables from local build environment.`);
-    for (const key of SUPABASE_ENV_KEYS) {
+  }
+
+  const serverViolation = findSupabaseConfigViolation(procServerEntries);
+  if (serverViolation) {
+    console.warn(`[ScriptCraft env] ${serverViolation.message} Stripping legacy sandbox SUPABASE_* variables from local build environment.`);
+    for (const key of SERVER_SUPABASE_ENV_KEYS) {
       delete process.env[key];
     }
   }
