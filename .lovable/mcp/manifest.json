@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sdk_version": "3.6.0",
+  "sdk_version": "3.6.2",
   "path": "/mcp",
   "auth": {
     "type": "oauth",
