@@ -19,12 +19,13 @@ Added a regression in `src/lib/html-script-security.test.ts` proving that the or
 - Desktop 1280×1800 and mobile 390×844: the actual deployed application rendered, with zero JavaScript page errors. Entering text in the real rough-script editor succeeded in both viewports. Screenshots were inspected.
 - A separately injected hosting inline script remained blocked by the original trust policy; it did not prevent application rendering in either check. This warning was not suppressed or misreported as a clean console.
 - `bun test src/lib`: **86 passed, 1 skipped, 0 failed**, across 13 files. The opt-in live rate-limiter integration test was not executed; no production writes were used.
-- Automatic production-style preview build: **failed**, not passed. The latest harness output rejects a managed backend project that the recently added configuration guard classifies as retired. Local requests also return HTTP 500 from strict runtime backend validation. This is a separate current-checkout configuration blocker, not the live HTTP-200/CSP root cause.
+- December 8 rerun after intervening changes: **87 passed, 1 skipped, 1 failed** across 13 files. The failure is the replacement-backend environment consistency test: inherited legacy process settings take precedence over its replacement Worker fixture and strict validation rejects them. The isolated startup and environment suites pass **9/9**. The newer full-suite failure is not being reported as a pass.
+- Automatic validation initially failed on conflicting backend settings; subsequent December 7 entries reported **build OK**, but a fresh browser check still returned HTTP 500 locally. After intervening configuration changes, the December 8 startup log again reports failure: the generated environment points at the legacy backend and the strict guard rejects it. A passing intermediate build did not establish successful startup. This is separate from the live HTTP-200/CSP root cause.
 - No manual production build was run: this environment requires builds through its automatic validation harness. A successful release build and full current-source browser verification remain outstanding.
 
 ## Configuration blocker and next step
 
-`vite.config.ts` strips conflicting process variables in one stage, but `configResolved` reloads conflicting file variables and rejects them. The runtime validator also sees the conflicting backend settings. The project currently declares a replacement backend target while the managed environment supplies the existing Lovable Cloud backend. Choosing a backend silently, disabling target validation, fabricating credentials, or editing generated environment/client files would be unsafe and was not done. The owner has been asked which backend is authoritative; configuration must then be reconciled without relaxing validation.
+The owner confirmed **replacement backend** on December 8. The latest `vite.config.ts` rejects the legacy target in the generated environment before startup; runtime validation also rejects conflicting settings. The available secret-name inventory contains no replacement-backend connection settings. Its public publishable key has been requested. Disabling target validation, fabricating credentials, or editing generated environment/client files would be unsafe and was not done. Configuration reconciliation and full current-source verification remain blocked on valid replacement connection settings. No production data was changed.
 
 Current `/` also contains an authentication check, unlike the older deployed optional-sign-in workspace. That check was deliberately retained per this request's instruction not to disable authentication. The patched-deployment harness verifies the older deployed application only, not the current authenticated checkout or sign-in flow.
 
@@ -32,6 +33,7 @@ Current `/` also contains an authentication check, unlike the older deployed opt
 
 - `src/lib/html-script-security.test.ts` — production-shaped startup regression.
 - `roadmap.md` — scope and approval/configuration blockers.
+- `AGENTS.md` — owner-confirmed replacement-backend authority and no legacy fallback.
 - `HOMEPAGE-STARTUP-VERIFICATION.md` — this evidence and limitations report.
 
 The application repair files `src/lib/html-script-security.ts` and `src/start.ts` were inspected and exercised, but already contained the repair before this request.

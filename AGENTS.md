@@ -1,4 +1,5 @@
 # Architecture Decisions
+- **Replacement backend authority:** Validate connection settings against the configured replacement backend and never fall back to the managed legacy backend; the owner confirmed the replacement and mixing credentials would break identity and ownership boundaries.
 - **Browser-stable script hashes:** Escape serialized null bytes and normalize script newlines before emitting HTML and CSP hashes; HTML parsing must not invalidate trusted startup scripts.
 - **Paired multilingual generation:** Generate source-language metadata, English screenplay and original-language meaning in one server-side structured stream per bounded chunk; commit only validated paired outputs after explicit completion.
 - **Unicode document exports:** Keep vector English PDFs and use browser-shaped image-backed pages for native-script PDFs; preserve Unicode and RTL in text and Word exports.
