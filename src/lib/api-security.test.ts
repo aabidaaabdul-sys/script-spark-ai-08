@@ -78,6 +78,9 @@ describe("mandatory API authentication and server env security", () => {
   it("resolves frontend and server helpers to identical target Supabase project gxmpbmxddvdxjwtdfrxv", () => {
     const g = globalThis as { __env__?: Record<string, unknown> };
     const previous = g.__env__;
+    const keys = ["SUPABASE_URL", "SUPABASE_PROJECT_ID", "SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_URL", "VITE_SUPABASE_PROJECT_ID", "VITE_SUPABASE_PUBLISHABLE_KEY"];
+    const inherited = new Map(keys.map((key) => [key, process.env[key]]));
+    for (const key of keys) delete process.env[key];
     g.__env__ = {
       SUPABASE_PROJECT_ID: TARGET_SUPABASE_PROJECT_ID,
       SUPABASE_URL: TARGET_SUPABASE_URL,
@@ -98,6 +101,10 @@ describe("mandatory API authentication and server env security", () => {
       assert.equal(clientResolved.url, serverUrl);
     } finally {
       g.__env__ = previous;
+      for (const [key, value] of inherited) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   });
 });

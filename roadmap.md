@@ -1,4 +1,6 @@
 # Roadmap
+- [ ] Apply owner-provided replacement backend public URL/key, verify real auth connection, and keep deployment and data writes on hold.
+- [ ] Restore preview startup by isolating platform-generated legacy backend configuration; retain production validation and auth, test isolation, and verify browser startup.
 - [ ] Production blank screen: live CSP/NULL-byte root cause reproduced; existing source repair and regressions verified. Blocked on replacement-backend public connection key/configuration, successful automatic build, deployment approval, and fresh live verification; see HOMEPAGE-STARTUP-VERIFICATION.md.
 - [ ] Reconcile replacement-backend configuration (owner confirmed December 8); preserve strict target validation and existing authentication. Awaiting public publishable key; do not alter generated environment files or production data.
 - [ ] Fix the production homepage startup error; reproduce CSP failure, regression-test the repair, and verify without bypassing browser security.

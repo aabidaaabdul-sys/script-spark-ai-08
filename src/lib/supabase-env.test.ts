@@ -7,9 +7,16 @@ import {
   resolvePublicSupabaseConfig,
   TARGET_SUPABASE_PROJECT_ID,
   TARGET_SUPABASE_URL,
+  quarantinePreviewSources,
 } from "./supabase-env";
+import { publicBackendConfig } from "./public-backend-config";
 
 describe("Supabase environment guard and build/runtime resolution", () => {
+  it("quarantines generated legacy URLs and credentials without rejecting replacement sources", () => {
+    const sources = { buildUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", buildKey: "legacy-public-fixture", runtimeUrl: TARGET_SUPABASE_URL, runtimeKey: "replacement-public-fixture" };
+    assert.deepEqual(quarantinePreviewSources(sources, true), { runtimeUrl: TARGET_SUPABASE_URL, runtimeKey: "replacement-public-fixture" });
+    assert.deepEqual(quarantinePreviewSources(sources, false), sources);
+  });
   it("extracts project refs from bare IDs and Supabase URLs", () => {
     assert.equal(extractSupabaseProjectRef(TARGET_SUPABASE_PROJECT_ID), TARGET_SUPABASE_PROJECT_ID);
     assert.equal(extractSupabaseProjectRef(TARGET_SUPABASE_URL), TARGET_SUPABASE_PROJECT_ID);
@@ -116,14 +123,16 @@ describe("Supabase environment guard and build/runtime resolution", () => {
     assert.equal(fromRuntime.key, "sb_publishable_runtime_placeholder");
   });
 
-  it("reports missing public variables cleanly without inventing keys", () => {
+  it("uses the owner's real public replacement key when generated settings are absent", () => {
     const incomplete = resolvePublicSupabaseConfig({
       buildProjectId: TARGET_SUPABASE_PROJECT_ID,
       buildUrl: TARGET_SUPABASE_URL,
     });
-    assert.equal(incomplete.configured, false);
+    assert.equal(incomplete.configured, true);
     assert.equal(incomplete.blockedLegacy, false);
-    assert.deepEqual(incomplete.missingFields, ["VITE_SUPABASE_PUBLISHABLE_KEY"]);
-    assert.match(incomplete.issue ?? "", /VITE_SUPABASE_PUBLISHABLE_KEY/);
+    assert.deepEqual(incomplete.missingFields, []);
+    assert.equal(incomplete.key, "sb_publishable_Z8P4GXBeh-MLp2cE5k7TGA_LSTTo2Aj");
+    assert.equal(incomplete.url, "https://gxmpbmxddvdxjwtdfrxv.supabase.co");
+    assert.equal(publicBackendConfig.projectId, TARGET_SUPABASE_PROJECT_ID);
   });
 });

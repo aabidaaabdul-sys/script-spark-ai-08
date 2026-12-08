@@ -4,8 +4,9 @@
  * to the retired legacy project (`qtynrzsmfauvxxnqfmgg`).
  */
 
-export const TARGET_SUPABASE_PROJECT_ID = "gxmpbmxddvdxjwtdfrxv";
-export const TARGET_SUPABASE_URL = "https://gxmpbmxddvdxjwtdfrxv.supabase.co";
+import { publicBackendConfig } from "./public-backend-config";
+export const TARGET_SUPABASE_PROJECT_ID = publicBackendConfig.projectId;
+export const TARGET_SUPABASE_URL = publicBackendConfig.url;
 export const FORBIDDEN_SUPABASE_PROJECT_IDS = ["qtynrzsmfauvxxnqfmgg"] as const;
 
 export type PublicSupabaseSources = {
@@ -154,6 +155,10 @@ export function assertValidSupabaseTarget(
 export function resolvePublicSupabaseConfig(
   sources: PublicSupabaseSources,
 ): ResolvedPublicSupabaseConfig {
+  // Preview tooling may inject generated values independently of Vite's envDir.
+  // Quarantine known legacy groups in development; never accept or use them.
+  // Non-sandbox builds still reject them in the build guard before execution.
+  sources = quarantinePreviewSources(sources, import.meta.env?.DEV === true);
   const buildUrl = clean(sources.buildUrl);
   const buildProjectId = clean(sources.buildProjectId);
   const buildKey = clean(sources.buildKey);
@@ -181,8 +186,8 @@ export function resolvePublicSupabaseConfig(
     };
   }
 
-  const url = buildUrl ?? hydratedUrl ?? runtimeUrl;
-  const key = buildKey ?? hydratedKey ?? runtimeKey;
+  const url = buildUrl ?? hydratedUrl ?? runtimeUrl ?? publicBackendConfig.url;
+  const key = buildKey ?? hydratedKey ?? runtimeKey ?? publicBackendConfig.publishableKey;
   const projectId =
     buildProjectId ??
     runtimeProjectId ??
@@ -219,4 +224,22 @@ export function resolvePublicSupabaseConfig(
     missingFields,
     source,
   };
+}
+
+export function quarantinePreviewSources(sources: PublicSupabaseSources, preview: boolean): PublicSupabaseSources {
+  if (!preview) return sources;
+  const result = { ...sources };
+  const groups = [
+    ["buildProjectId", "buildUrl", "buildKey"],
+    ["runtimeProjectId", "runtimeUrl", "runtimeKey"],
+    ["hydratedUrl", "hydratedKey"],
+  ] as const;
+  for (const group of groups) {
+    const legacy = group.some((key) => {
+      const value = result[key];
+      return typeof value === "string" && FORBIDDEN_SUPABASE_PROJECT_IDS.some((ref) => value.includes(ref));
+    });
+    if (legacy) for (const key of group) delete result[key];
+  }
+  return result;
 }
