@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Diagnose current production `/auth` HTTP 500 before OAuth starts; repair verified causes, preserve guest access/data, regression-test authentication, and document blocked live checks. Deployment requires explicit approval.
 - [x] Verify only the four selected paid-generation security findings: existing server authentication confirmed, 25 regression tests passed, all 12 live-preview missing/malformed/forged credential requests returned 401, automatic build OK, and all four scanner findings marked fixed. No deployment or other finding changes.
 - [x] Apply owner-provided replacement backend public URL/key; real read-only auth settings returned 200 with Google enabled. No deployment or data writes.
 - [x] Restore preview startup by isolating platform-generated legacy backend configuration; automatic build OK, desktop/mobile sign-in renders without page errors, unauthenticated generation remains 401; 93 tests passed, 1 skipped.
