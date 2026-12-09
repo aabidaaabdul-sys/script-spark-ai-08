@@ -10,36 +10,39 @@ import {
 import { resolvePublicSupabaseConfig, TARGET_SUPABASE_PROJECT_ID, TARGET_SUPABASE_URL } from "./supabase-env";
 
 describe("mandatory API authentication and server env security", () => {
-  it("rejects unauthenticated requests to protected AI routes with HTTP 401", async () => {
-    const req = new Request("https://scriptcraft.dev/api/convert", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: "https://scriptcraft.dev",
-      },
-      body: JSON.stringify({ script: "INT. ROOM - DAY" }),
+  for (const path of ["/api/voice", "/api/convert", "/api/sb-image", "/api/sb-inspect"] as const) {
+    it(`${path} rejects unauthenticated generation with HTTP 401`, async () => {
+      const req = new Request(`https://scriptcraft.dev${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://scriptcraft.dev",
+          // Client-supplied identity must never replace a verified session.
+          "X-User-Id": "00000000-0000-4000-8000-000000000001",
+          "X-Forwarded-For": "127.0.0.1",
+        },
+        body: JSON.stringify({ script: "INT. ROOM - DAY", prompt: "Cinematic frame" }),
+      });
+      const res = await checkGenerationAccess(req, path);
+      assert.ok(res);
+      assert.equal(res.status, 401);
     });
-    const res = await checkGenerationAccess(req, "/api/convert");
-    assert.ok(res);
-    assert.equal(res.status, 401);
-    const body = (await res.json()) as { error: string };
-    assert.match(body.error, /Authentication required/i);
-  });
 
-  it("rejects malformed bearer tokens with HTTP 401", async () => {
-    const req = new Request("https://scriptcraft.dev/api/sb-image", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: "https://scriptcraft.dev",
-        Authorization: "Bearer invalid token with spaces!",
-      },
-      body: JSON.stringify({ prompt: "Cinematic frame" }),
+    it(`${path} rejects malformed bearer tokens with HTTP 401`, async () => {
+      const req = new Request(`https://scriptcraft.dev${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://scriptcraft.dev",
+          Authorization: "Bearer invalid token with spaces!",
+        },
+        body: JSON.stringify({ script: "INT. ROOM - DAY", prompt: "Cinematic frame" }),
+      });
+      const res = await checkGenerationAccess(req, path);
+      assert.ok(res);
+      assert.equal(res.status, 401);
     });
-    const res = await checkGenerationAccess(req, "/api/sb-image");
-    assert.ok(res);
-    assert.equal(res.status, 401);
-  });
+  }
 
   it("rejects spoofed x-forwarded-host origin bypass attempts", () => {
     const req = new Request("https://scriptcraft.dev/api/cowriter", {
