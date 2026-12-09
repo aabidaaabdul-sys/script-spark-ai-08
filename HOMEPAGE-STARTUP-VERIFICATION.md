@@ -25,7 +25,16 @@ Added a regression in `src/lib/html-script-security.test.ts` proving that the or
 
 ## Configuration blocker and next step
 
-The owner confirmed **replacement backend** on December 8. The latest `vite.config.ts` rejects the legacy target in the generated environment before startup; runtime validation also rejects conflicting settings. The available secret-name inventory contains no replacement-backend connection settings. Its public publishable key has been requested. Disabling target validation, fabricating credentials, or editing generated environment/client files would be unsafe and was not done. Configuration reconciliation and full current-source verification remain blocked on valid replacement connection settings. No production data was changed.
+The owner confirmed **replacement backend** and supplied its public URL and publishable key on December 8. These public values are now centralized in `src/lib/public-backend-config.ts`; no private credentials were added. Build inputs and development bindings quarantine entire known legacy credential groups rather than accepting them or mixing their keys with replacement URLs. Outside managed preview, build validation still rejects legacy targets, other mismatched targets, and exposed private credentials. Generated environment/client files were not edited. No production data was changed.
+
+### Final preview verification — December 8
+
+- Latest automatic validation entries report **build OK**; local homepage returns **HTTP 200**.
+- Desktop 1280×1800 and mobile 390×844: `/` redirects to the existing `/auth?next=%2F` page, which renders successfully with the Google button enabled and **zero JavaScript page errors**. No requests to the legacy backend were observed. Screenshots were inspected.
+- Read-only `/auth/v1/settings` requests through the actual configured browser origin returned **HTTP 200**, with **Google enabled**, on both viewports. This verifies the supplied public key and browser connection, not a completed Google OAuth login.
+- Unauthenticated `/api/convert` remains **HTTP 401**; authentication was not bypassed.
+- Latest full regression run: **93 passed, 1 skipped, 0 failed** across 14 files. The environment consistency test now isolates and restores inherited process bindings, so it tests its Worker fixture rather than accidentally using host settings. The opt-in live limiter integration test remains skipped.
+- Full authenticated editor/cloud operations and a separately executed production release build were not tested in this request. Privileged replacement-backend runtime credentials and production environment reconciliation remain deployment prerequisites; no privileged key was invented or taken from the legacy backend.
 
 Current `/` also contains an authentication check, unlike the older deployed optional-sign-in workspace. That check was deliberately retained per this request's instruction not to disable authentication. The patched-deployment harness verifies the older deployed application only, not the current authenticated checkout or sign-in flow.
 
@@ -35,9 +44,14 @@ Current `/` also contains an authentication check, unlike the older deployed opt
 - `roadmap.md` — scope and approval/configuration blockers.
 - `AGENTS.md` — owner-confirmed replacement-backend authority and no legacy fallback.
 - `HOMEPAGE-STARTUP-VERIFICATION.md` — this evidence and limitations report.
+- `vite.config.ts` — managed preview build-source isolation and validated public defaults.
+- `src/lib/build-env.ts`, `src/lib/build-env.test.ts` — whole-group isolation and strict production/private-key regression coverage.
+- `src/lib/public-backend-config.ts` — owner-provided public replacement settings only.
+- `src/lib/server-env.ts`, `src/lib/supabase-env.ts` — consistent public defaults and development-only legacy quarantine.
+- `src/lib/supabase-env.test.ts`, `src/lib/api-security.test.ts` — public settings coverage and isolated environment fixtures.
 
 The application repair files `src/lib/html-script-security.ts` and `src/start.ts` were inspected and exercised, but already contained the repair before this request.
 
 ## Release boundary
 
-No deploy, publish, manual push, or production database mutation was performed. The live site remains unverified after deployment and cannot be called fixed in production. After the backend conflict is resolved and a successful automatic build is obtained, deployment requires owner approval, followed by a fresh live-domain browser check.
+No deploy, publish, manual push, or production database mutation was performed. Preview startup is repaired and verified, but the live site remains unverified after deployment and cannot be called fixed in production. Deployment requires owner approval and valid replacement runtime settings, followed by a fresh live-domain browser check.

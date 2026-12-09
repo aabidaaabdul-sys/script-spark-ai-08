@@ -1,8 +1,8 @@
 # Roadmap
-- [ ] Apply owner-provided replacement backend public URL/key, verify real auth connection, and keep deployment and data writes on hold.
-- [ ] Restore preview startup by isolating platform-generated legacy backend configuration; retain production validation and auth, test isolation, and verify browser startup.
-- [ ] Production blank screen: live CSP/NULL-byte root cause reproduced; existing source repair and regressions verified. Blocked on replacement-backend public connection key/configuration, successful automatic build, deployment approval, and fresh live verification; see HOMEPAGE-STARTUP-VERIFICATION.md.
-- [ ] Reconcile replacement-backend configuration (owner confirmed December 8); preserve strict target validation and existing authentication. Awaiting public publishable key; do not alter generated environment files or production data.
+- [x] Apply owner-provided replacement backend public URL/key; real read-only auth settings returned 200 with Google enabled. No deployment or data writes.
+- [x] Restore preview startup by isolating platform-generated legacy backend configuration; automatic build OK, desktop/mobile sign-in renders without page errors, unauthenticated generation remains 401; 93 tests passed, 1 skipped.
+- [ ] Production blank screen: live CSP/NULL-byte root cause reproduced; existing source repair verified. Awaiting deployment approval and fresh live verification; see HOMEPAGE-STARTUP-VERIFICATION.md.
+- [x] Reconcile replacement-backend public configuration (owner confirmed December 8); preserve strict production target validation and existing authentication without editing generated files.
 - [ ] Fix the production homepage startup error; reproduce CSP failure, regression-test the repair, and verify without bypassing browser security.
 - [ ] Upgrade multilingual input detection, English screenplay generation, and original-language meaning while preserving existing tools and security.
 - [ ] Run real generation checks in nine language cases, regression tests, responsive checks, and document verification and release status.
