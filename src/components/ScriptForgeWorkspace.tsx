@@ -439,7 +439,7 @@ export function ScriptForgeWorkspace() {
   }, [handleConvert]);
 
   const isBusy = stage.kind === "thinking" || stage.kind === "streaming";
-  const { user, profile, loading: authLoading, signOut } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const derivedTitle = (output.trim() || input.trim()).split("\n")[0]?.slice(0, 60) || "Untitled Script";
   const {
     cloudProject,
@@ -498,37 +498,6 @@ export function ScriptForgeWorkspace() {
           ? 100
           : 0;
 
-  if (authLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-spotlight px-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          <span>Verifying session…</span>
-        </div>
-      </main>
-    );
-  }
-
-  if (!user) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-spotlight px-4">
-        <div className="w-full max-w-md space-y-4 rounded-xl border border-border/60 bg-card/90 p-6 text-center shadow-elevated">
-          <h1 className="font-display text-xl font-semibold text-foreground">Authentication Required</h1>
-          <p className="text-sm text-muted-foreground">
-            Sign in with your Google account to access ScriptForge Studio.
-          </p>
-          <Link
-            to="/auth"
-            search={{ next: "/" }}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-gradient-primary px-4 text-sm font-medium text-primary-foreground shadow-glow hover:opacity-95"
-          >
-            Sign in to continue
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
   return (
     <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1880px] flex-col px-3 py-5 sm:px-6 sm:py-8 md:px-8 lg:px-10 xl:px-12">
       {/* Header */}
@@ -561,6 +530,7 @@ export function ScriptForgeWorkspace() {
               </span>
             )}
           </Button>
+          {user ? <>
           <Button
             size="sm"
             variant="outline"
@@ -609,6 +579,7 @@ export function ScriptForgeWorkspace() {
           >
             <LogOut className="h-3.5 w-3.5" />
           </Button>
+          </> : <Button variant="outline" size="sm" asChild><Link to="/auth" search={{ next: "/" }}>Sign in</Link></Button>}
           <div className="hidden items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:flex">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary shadow-glow" />
             Streaming · Meaning-locked

@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 
 /** The server verifies this bearer; browser identity is never used as authorization. */
 export async function generationFetch(url: string, init: RequestInit): Promise<Response> {

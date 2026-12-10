@@ -108,6 +108,9 @@ export function findSupabaseConfigViolation(
           message: `Unexpected Supabase project "${ref}" in ${entry.name}${sourceSuffix}. Expected "${TARGET_SUPABASE_PROJECT_ID}".`,
         };
       }
+      if (parsed.origin !== new URL(TARGET_SUPABASE_URL).origin || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+        return { blockedLegacy: false, message: `Invalid Supabase URL in ${entry.name}${sourceSuffix}. Use only the configured backend origin.` };
+      }
     }
   }
   return null;

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 import { useAuth } from "@/hooks/useAuth";
 import { cleanupOrphanAssets, importLocalWorkspaceToCloud, type CloudProjectRow } from "@/lib/cloud-sync";
 

@@ -1,18 +1,9 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { ScriptForgeWorkspace } from "@/components/ScriptForgeWorkspace";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
   ssr: false,
-  beforeLoad: async ({ location }) => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
-      const next = location.pathname + location.searchStr;
-      throw redirect({ to: "/auth", search: { next: next || "/" } });
-    }
-    return { user: data.user };
-  },
   head: () => ({
     meta: [
       {

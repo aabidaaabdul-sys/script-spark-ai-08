@@ -12,6 +12,14 @@ import {
 import { publicBackendConfig } from "./public-backend-config";
 
 describe("Supabase environment guard and build/runtime resolution", () => {
+  it("rejects arbitrary HTTPS hosts even when they contain no backend project reference", () => {
+    assert.equal(resolvePublicSupabaseConfig({ buildUrl: "https://attacker.example" }).configured, false);
+  });
+  it("rejects backend URLs with user information, paths, queries, or fragments", () => {
+    for (const url of [`https://user@gxmpbmxddvdxjwtdfrxv.supabase.co`, `${TARGET_SUPABASE_URL}/auth/v1`, `${TARGET_SUPABASE_URL}?key=anything`, `${TARGET_SUPABASE_URL}#anything`]) {
+      assert.equal(resolvePublicSupabaseConfig({ runtimeUrl: url }).configured, false);
+    }
+  });
   it("quarantines generated legacy URLs and credentials without rejecting replacement sources", () => {
     const sources = { buildUrl: "https://qtynrzsmfauvxxnqfmgg.supabase.co", buildKey: "legacy-public-fixture", runtimeUrl: TARGET_SUPABASE_URL, runtimeKey: "replacement-public-fixture" };
     assert.deepEqual(quarantinePreviewSources(sources, true), { runtimeUrl: TARGET_SUPABASE_URL, runtimeKey: "replacement-public-fixture" });

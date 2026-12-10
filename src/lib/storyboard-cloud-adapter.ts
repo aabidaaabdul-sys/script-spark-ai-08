@@ -5,7 +5,7 @@ import { imageBytesMatch } from "./request-security";
  * - Signed-in users upload frame images to private Storage (`storyboard-images`)
  *   and store storyboard settings + frame metadata in PostgreSQL.
  */
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 import type { Json } from "@/integrations/supabase/types";
 import type { Aspect, QualityMode, StoryFrame } from "./storyboard-types";
 import { uploadPrivateAssetWithRetry } from "./cloud-sync";

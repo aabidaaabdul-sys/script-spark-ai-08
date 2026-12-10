@@ -73,6 +73,7 @@ function supabaseEnvGuardPlugin(): Plugin {
 }
 
 const baseConfig = defineConfig({
+  tanstackStart: { server: { entry: "server" } },
   nitro: {
     preset: "cloudflare-module",
     cloudflare: {

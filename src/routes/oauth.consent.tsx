@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 import { oauthApi, OAuthConsentView } from "@/components/OAuthConsentView";
 
 export const Route = createFileRoute("/oauth/consent")({

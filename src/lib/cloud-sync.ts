@@ -2,7 +2,7 @@
  * Cloud persistence, optimistic-concurrency project sync, local-to-cloud migration,
  * private Storage uploads with retry, and signed URL helpers.
  */
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 import { hash, parseScenes } from "./screenplay";
 import {
   getProject as getLocalStoryboard,

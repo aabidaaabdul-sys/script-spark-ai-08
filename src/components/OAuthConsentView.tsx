@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Loader2, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/backend-client";
 
 export type OAuthAuthDetails = {
   client?: { id?: string; name?: string } | null;

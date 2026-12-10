@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { User } from "@supabase/supabase-js";
 import { useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured, supabase } from "@/lib/backend-client";
+import { OAUTH_ATTEMPT_KEY } from "@/lib/auth-safety";
 
 export type UserProfile = {
   id: string;
@@ -32,16 +33,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [identityVersion] = useState(() => ({ current: 0 }));
 
   const loadProfile = useCallback(async (uid: string) => {
     if (!isSupabaseConfigured()) return;
+    const version = identityVersion.current;
     const { data } = await supabase
       .from("profiles")
       .select("id, display_name, avatar_url")
       .eq("id", uid)
       .maybeSingle();
-    setProfile(data ?? null);
-  }, []);
+    if (version === identityVersion.current) setProfile(data ?? null);
+  }, [identityVersion]);
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
@@ -56,11 +59,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     let active = true;
+    let transition = 0;
     // Re-validate session against auth server on mount
     supabase.auth
       .getUser()
       .then(({ data }) => {
-        if (!active) return;
+        if (!active || transition !== 0) return;
         const u = data.user ?? null;
         setUser(u);
         if (u) void loadProfile(u.id);
@@ -68,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       })
       .catch(() => {
-        if (active) setLoading(false);
+        if (active && transition === 0) setLoading(false);
       });
 
     // Single root identity-transition subscriber (filtered to avoid TOKEN_REFRESHED/INITIAL_SESSION churn)
@@ -76,35 +80,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      transition += 1;
+      identityVersion.current += 1;
+      const version = identityVersion.current;
       const u = session?.user ?? null;
       setUser(u);
-      if (u) void loadProfile(u.id);
-      else setProfile(null);
-      void router.invalidate();
-      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      setProfile(null);
+      setLoading(false);
+      // Auth callbacks run under the SDK lock. Defer database calls until it releases.
+      setTimeout(() => {
+        if (!active || version !== identityVersion.current) return;
+        if (u) void loadProfile(u.id).catch(() => {});
+        if (event === "SIGNED_OUT") queryClient.clear();
+        void router.invalidate();
+        if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      }, 0);
     });
 
     return () => {
       active = false;
+      identityVersion.current += 1;
       subscription.unsubscribe();
     };
-  }, [loadProfile, queryClient, router]);
+  }, [identityVersion, loadProfile, queryClient, router]);
 
   const signOut = useCallback(async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    identityVersion.current += 1;
     const { error } = await supabase.auth.signOut();
     if (error) throw new Error("Sign-out could not finish. Please retry.");
     try {
       sessionStorage.removeItem("scriptforge.cloudProject.v1");
       sessionStorage.removeItem("scriptforge.oauth.next");
+      sessionStorage.removeItem(OAUTH_ATTEMPT_KEY);
     } catch {
       /* ignore */
     }
     setUser(null);
     setProfile(null);
     await router.navigate({ to: "/auth", search: { next: "/" }, replace: true });
-  }, [queryClient, router]);
+  }, [identityVersion, queryClient, router]);
 
   return (
     <AuthContext.Provider value={{ user, profile, loading, refreshProfile, signOut }}>

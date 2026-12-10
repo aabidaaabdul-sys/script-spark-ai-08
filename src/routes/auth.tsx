@@ -3,8 +3,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
+import { cleanOAuthCallbackUrl, oauthCallbackError, OAUTH_ATTEMPT_KEY, pendingOAuthDestination } from "@/lib/auth-safety";
 import { useAuth } from "@/hooks/useAuth";
-import { getSupabaseConfigIssue, isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
+import { getSupabaseConfigIssue, isSupabaseConfigured, supabase } from "@/lib/backend-client";
 
 const PENDING_NEXT_KEY = "scriptforge.oauth.next";
 
@@ -35,21 +36,20 @@ function AuthPage() {
   // Detect OAuth PKCE callback (?code=...) or OAuth error returned in query/hash
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-    const oauthErr =
-      searchParams.get("error_description") ||
-      hashParams.get("error_description") ||
-      searchParams.get("error") ||
-      hashParams.get("error");
+    const oauthErr = oauthCallbackError(window.location.search, window.location.hash);
     if (oauthErr) {
       setError(oauthErr);
       setBusy(false);
+      window.history.replaceState(null, "", cleanOAuthCallbackUrl(window.location.href));
+      try { sessionStorage.removeItem(OAUTH_ATTEMPT_KEY); sessionStorage.removeItem(PENDING_NEXT_KEY); } catch { /* Storage can be blocked. */ }
       return;
     }
     if (searchParams.has("code")) {
       if (!loading && !user) {
         setBusy(false);
         setError((prev) => prev ?? "Google sign-in could not finish verifying your session. Please try again.");
+        window.history.replaceState(null, "", cleanOAuthCallbackUrl(window.location.href));
+        try { sessionStorage.removeItem(OAUTH_ATTEMPT_KEY); sessionStorage.removeItem(PENDING_NEXT_KEY); } catch { /* Storage can be blocked. */ }
       } else if (loading) {
         setBusy(true);
       }
@@ -60,12 +60,14 @@ function AuthPage() {
     if (loading || !user) return;
     let stored: string | null = null;
     try {
-      stored = sessionStorage.getItem(PENDING_NEXT_KEY);
+      stored = sessionStorage.getItem(OAUTH_ATTEMPT_KEY);
+      sessionStorage.removeItem(OAUTH_ATTEMPT_KEY);
       sessionStorage.removeItem(PENDING_NEXT_KEY);
     } catch {
       /* ignore */
     }
-    const dest = next !== "/" ? next : oauthReturnPath(stored ?? "/");
+    window.history.replaceState(null, "", cleanOAuthCallbackUrl(window.location.href));
+    const dest = stored ? pendingOAuthDestination(stored) : next;
     void navigate({ to: dest as never, replace: true });
   }, [loading, navigate, next, user]);
 
@@ -82,6 +84,7 @@ function AuthPage() {
     try {
       try {
         sessionStorage.setItem(PENDING_NEXT_KEY, next);
+        sessionStorage.setItem(OAUTH_ATTEMPT_KEY, JSON.stringify({ next, startedAt: Date.now() }));
       } catch {
         /* ignore */
       }
@@ -97,11 +100,7 @@ function AuthPage() {
         setBusy(false);
       }
     } catch (err) {
-      const message =
-        err instanceof Error && err.message.trim()
-          ? err.message.trim().slice(0, 220)
-          : "Google sign-in could not finish. Please retry.";
-      setError(message);
+      setError("Google sign-in could not finish. Please retry.");
       setBusy(false);
     }
   }
@@ -149,6 +148,7 @@ function AuthPage() {
           </p>
         )}
       </div>
+      <Link to="/" className="absolute bottom-8 text-sm text-muted-foreground underline">Continue locally</Link>
     </main>
   );
 }

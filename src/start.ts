@@ -2,6 +2,7 @@ import { createStart, createMiddleware } from "@tanstack/react-start";
 import { API_LIMITS, RequestValidationError } from "@/lib/request-security";
 import { checkGenerationAccess } from "@/lib/api-security.server";
 import { secureHtmlScripts } from "@/lib/html-script-security";
+import { reportServerError } from "@/lib/server-error-diagnostics";
 import {
   getServerEnv,
   getValidatedServerSupabasePublishableKey,
@@ -25,6 +26,7 @@ function warnIncompleteRuntimeConfigOnce() {
 }
 
 const securityMiddleware = createMiddleware().server(async ({ request, pathname, next }) => {
+  try {
   warnIncompleteRuntimeConfigOnce();
   const started = Date.now();
   const requestId = crypto.randomUUID();
@@ -80,6 +82,10 @@ const securityMiddleware = createMiddleware().server(async ({ request, pathname,
     body = html;
   }
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
+  } catch (error) {
+    reportServerError(error, "request_dispatch", crypto.randomUUID());
+    throw error;
+  }
 });
 
 export const startInstance = createStart(() => ({ requestMiddleware: [securityMiddleware] }));

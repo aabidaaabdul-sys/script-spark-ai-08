@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { Outlet, Link, createRootRoute, HeadContent, Scripts, type ErrorComponentProps } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
+import { Button } from "@/components/ui/button";
 import { AuthProvider } from "@/hooks/useAuth";
-import { hydratePublicSupabaseConfig } from "@/integrations/supabase/client";
+import { hydratePublicSupabaseConfig } from "@/lib/backend-client";
 import { getServerEnv } from "@/lib/server-env";
 import { resolvePublicSupabaseConfig } from "@/lib/supabase-env";
+import { reportServerError } from "@/lib/server-error-diagnostics";
 
 import appCss from "../styles.css?url";
 
@@ -51,7 +53,8 @@ export const Route = createRootRoute({
           getServerEnv("VITE_SUPABASE_ANON_KEY")
         : undefined,
     });
-    if (resolved.blockedLegacy && isServer) {
+    if (!resolved.configured && isServer) {
+      reportServerError(new Error(resolved.issue ?? ""), "root_public_configuration", crypto.randomUUID());
       throw new Error(resolved.issue ?? "Blocked legacy Supabase project reference.");
     }
     if (resolved.url && resolved.key) {
@@ -89,7 +92,13 @@ export const Route = createRootRoute({
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
+  errorComponent: RootErrorComponent,
 });
+
+function RootErrorComponent({ error, reset }: ErrorComponentProps) {
+  useEffect(() => { reportServerError(error, "root_render", crypto.randomUUID()); }, [error]);
+  return <main className="flex min-h-screen items-center justify-center bg-background px-4"><div className="max-w-md space-y-4 text-center"><h1 className="font-display text-2xl text-foreground">ScriptCraft could not load</h1><p className="text-muted-foreground">Please retry. Your saved work has not been changed.</p><Button onClick={reset}>Try again</Button></div></main>;
+}
 
 function serializePublicConfig(publicUrl?: string, publicKey?: string): string | null {
   if (!publicUrl || !publicKey) return null;

@@ -1,5 +1,5 @@
 import { auth, defineMcp } from "@lovable.dev/mcp-js";
-import { getValidatedServerSupabaseProjectRef } from "@/lib/server-env";
+import { TARGET_SUPABASE_PROJECT_ID } from "@/lib/supabase-env";
 import parseScreenplayTool from "./tools/parse-screenplay";
 import listStoryboardPresetsTool from "./tools/list-storyboard-presets";
 import validateSceneInspectionTool from "./tools/validate-scene-inspection";
@@ -16,7 +16,7 @@ import updateStoryboardSettingsTool from "./tools/update-storyboard-settings";
 import inspectSceneTool from "./tools/inspect-scene";
 
 // Derive the verified target Supabase project ref for RFC 8414 OAuth issuer verification.
-const projectRef = getValidatedServerSupabaseProjectRef();
+const projectRef = TARGET_SUPABASE_PROJECT_ID;
 
 export default defineMcp({
   name: "scriptcraft-ai",
