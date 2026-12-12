@@ -5,7 +5,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -27,20 +26,12 @@ import {
   Type,
   Bot,
   Undo2,
-  Cloud,
-  CloudOff,
-  AlertTriangle,
-  RefreshCw,
-  LogOut,
-  User as UserIcon,
 } from "lucide-react";
 import { ExportPanel } from "@/components/ExportPanel";
 import { CoWriterChat } from "@/components/CoWriterChat";
 import { VoiceStudio } from "@/components/VoiceStudio";
 import { DubbingStudio } from "@/components/dubbing/DubbingStudio";
 import { VisualStoryboard } from "@/components/VisualStoryboard";
-import { useAuth } from "@/hooks/useAuth";
-import { useCloudAutosave } from "@/hooks/useCloudAutosave";
 import { readWorkspaceDraft, writeWorkspaceDraft } from "@/lib/workspace-draft";
 
 const STORAGE_KEY = "scriptforge.input.v2";
@@ -439,53 +430,6 @@ export function ScriptForgeWorkspace() {
   }, [handleConvert]);
 
   const isBusy = stage.kind === "thinking" || stage.kind === "streaming";
-  const { user, profile, signOut } = useAuth();
-  const derivedTitle = (output.trim() || input.trim()).split("\n")[0]?.slice(0, 60) || "Untitled Script";
-  const {
-    cloudProject,
-    syncState,
-    showImportPrompt,
-    saveNow,
-    saveAsNewCopy,
-    reloadFromCloud,
-    dismissImportPrompt,
-  } = useCloudAutosave({
-    userId: user?.id ?? null,
-    title: derivedTitle,
-    language: detectedLang,
-    mode,
-    originalScript: input,
-    englishScript: output,
-    meaningScript: hinglish,
-    isGenerating: isBusy,
-    isTranslating: hinglishBusy,
-    onApplySnapshot: useCallback((snap) => {
-      setInput(snap.originalScript);
-      setOutput(snap.englishScript);
-      setHinglish(snap.meaningScript);
-      setDetectedLang(snap.language.toLowerCase());
-      setLanguageInfo(null);
-      const validMode = MODES.find((m) => m.id === snap.mode)?.id;
-      if (validMode) setMode(validMode);
-      toast.success(`Loaded cloud version v${snap.version}.`);
-    }, []),
-  });
-  const savingCloud = syncState.status === "saving";
-
-  const handleSaveToCloud = useCallback(async () => {
-    if (!user) return;
-    if (!input.trim() && !output.trim()) {
-      toast.error("Write or generate a script before saving to the cloud.");
-      return;
-    }
-    if (isBusy || hinglishBusy) {
-      toast.error("Wait for generation to finish so incomplete output is not saved.");
-      return;
-    }
-    const saved = await saveNow();
-    if (saved) toast.success(`Saved to Cloud (v${saved.version})`);
-  }, [hinglishBusy, input, isBusy, output, saveNow, user]);
-
   const progressPct =
     stage.kind === "streaming"
       ? Math.min(
@@ -530,109 +474,12 @@ export function ScriptForgeWorkspace() {
               </span>
             )}
           </Button>
-          {user ? <>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={savingCloud || isBusy || hinglishBusy}
-            onClick={handleSaveToCloud}
-            className="gap-1.5 text-xs"
-          >
-            {savingCloud ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : syncState.status === "offline" ? (
-              <CloudOff className="h-3.5 w-3.5 text-amber-400" />
-            ) : syncState.status === "conflict" || syncState.status === "error" ? (
-              <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-            ) : (
-              <Cloud className="h-3.5 w-3.5 text-primary" />
-            )}
-            {syncState.status === "saving"
-              ? "Saving…"
-              : syncState.status === "offline"
-                ? "Offline · Local Safe"
-                : syncState.status === "conflict"
-                  ? "Sync Conflict"
-                  : syncState.status === "error"
-                    ? "Retry Cloud Save"
-                    : cloudProject
-                      ? `Synced v${cloudProject.version}`
-                      : "Save to Cloud"}
-          </Button>
-          <Link
-            to="/projects"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border/60 bg-card/80 px-2.5 text-xs font-medium text-foreground hover:border-primary/60"
-          >
-            <UserIcon className="h-3.5 w-3.5 text-primary" />
-            <span className="max-w-[110px] truncate">{profile?.display_name || user.email?.split("@")[0] || "Account"}</span>
-          </Link>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              void signOut().catch((err) => {
-                toast.error(err instanceof Error ? err.message : "Sign-out could not finish.");
-              });
-            }}
-            className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-            aria-label="Sign out"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </Button>
-          </> : <Button variant="outline" size="sm" asChild><Link to="/auth" search={{ next: "/" }}>Sign in</Link></Button>}
           <div className="hidden items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground sm:flex">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary shadow-glow" />
             Streaming · Meaning-locked
           </div>
         </div>
       </header>
-
-      {/* Explicit opt-in local draft import prompt (never silently uploads local browser drafts) */}
-      {showImportPrompt && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 px-4 py-2.5 text-xs">
-          <p className="text-foreground">
-            You have a local draft saved in this browser. Import it to your private cloud account? Your local copy will remain untouched.
-          </p>
-          <div className="flex items-center gap-2">
-            <Button size="sm" className="h-7 text-xs" disabled={savingCloud} onClick={handleSaveToCloud}>
-              Import to Cloud
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={dismissImportPrompt}>
-              Keep Local Only
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Optimistic concurrency conflict resolution bar */}
-      {syncState.status === "conflict" && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2.5 text-xs">
-          <span className="flex items-center gap-2 text-foreground">
-            <AlertTriangle className="h-4 w-4 text-destructive" />
-            {syncState.message}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => void reloadFromCloud()}>
-              <RefreshCw className="h-3 w-3" /> Reload Cloud Copy
-            </Button>
-            <Button size="sm" className="h-7 text-xs" onClick={() => void saveAsNewCopy()}>
-              Save as New Copy
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Cloud error / offline notice */}
-      {(syncState.status === "error" || syncState.status === "offline") && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/70 px-4 py-2.5 text-xs text-muted-foreground">
-          <span>{syncState.message}</span>
-          {syncState.status === "error" && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleSaveToCloud}>
-              Retry Save
-            </Button>
-          )}
-        </div>
-      )}
 
       {/* Mode selector */}
       <section className="mt-7">
@@ -969,8 +816,6 @@ export function ScriptForgeWorkspace() {
         englishScript={output}
         meaningScript={hinglish}
         meaningLang={detectedLang}
-        userId={user?.id ?? null}
-        cloudProjectId={user ? cloudProject?.id ?? null : null}
       />
       {/* Contact and support */}
       <footer className="mt-8 space-y-4 border-t border-border/40 py-5 text-xs text-muted-foreground">
@@ -989,7 +834,7 @@ export function ScriptForgeWorkspace() {
           <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
           <span>Tone-aware</span>
           <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
-          <span>Private cloud sync</span>
+          <span>Saved in this browser</span>
         </span>
         </div>
       </footer>

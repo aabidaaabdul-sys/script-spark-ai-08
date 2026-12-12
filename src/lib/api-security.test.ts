@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { checkGenerationAccess } from "./api-security.server";
+import { checkGenerationAccess, createGenerationAccessGuard } from "./api-security.server";
 import { originAllowed } from "./request-security";
 import {
   getServerEnv,
@@ -9,40 +9,33 @@ import {
 } from "./server-env";
 import { resolvePublicSupabaseConfig, TARGET_SUPABASE_PROJECT_ID, TARGET_SUPABASE_URL } from "./supabase-env";
 
-describe("mandatory API authentication and server env security", () => {
-  for (const path of ["/api/voice", "/api/convert", "/api/sb-image", "/api/sb-inspect"] as const) {
-    it(`${path} rejects unauthenticated generation with HTTP 401`, async () => {
-      const req = new Request(`https://scriptcraft.dev${path}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Origin: "https://scriptcraft.dev",
-          // Client-supplied identity must never replace a verified session.
-          "X-User-Id": "00000000-0000-4000-8000-000000000001",
-          "X-Forwarded-For": "127.0.0.1",
-        },
-        body: JSON.stringify({ script: "INT. ROOM - DAY", prompt: "Cinematic frame" }),
-      });
-      const res = await checkGenerationAccess(req, path);
-      assert.ok(res);
-      assert.equal(res.status, 401);
+describe("guest generation and server env security", () => {
+  for (const path of ["/api/voice", "/api/convert", "/api/cowriter", "/api/sb-analyze", "/api/sb-image", "/api/sb-inspect"] as const) {
+    it(`${path} admits a guest without authentication after verified protection`, async () => {
+      const subjects: string[] = [];
+      const guard = createGenerationAccessGuard({ development: false, subject: async address => `guest:${address}`, consume: async subject => { subjects.push(subject); return { allowed: true, retryAfter: 0 }; } });
+      const request = new Request(`https://scriptcraft.dev${path}`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.1", "X-User-Id": "admin", Authorization: "Bearer forged", "X-Forwarded-For": "127.0.0.1" }, body: "{}" });
+      Object.defineProperty(request, "cf", { value: { country: "US" } });
+      assert.equal(await guard(request, path), null);
+      assert.deepEqual(subjects, ["guest:198.51.100.1", "guest:198.51.100.1"]);
     });
-
-    it(`${path} rejects malformed bearer tokens with HTTP 401`, async () => {
-      const req = new Request(`https://scriptcraft.dev${path}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Origin: "https://scriptcraft.dev",
-          Authorization: "Bearer invalid token with spaces!",
-        },
-        body: JSON.stringify({ script: "INT. ROOM - DAY", prompt: "Cinematic frame" }),
-      });
-      const res = await checkGenerationAccess(req, path);
-      assert.ok(res);
-      assert.equal(res.status, 401);
+    it(`${path} fails closed without trusted edge provenance, not with a login prompt`, async () => {
+      const response = await checkGenerationAccess(new Request(`https://scriptcraft.dev${path}`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.1" }, body: "{}" }), path);
+      assert.equal(response?.status, 503);
     });
   }
+  it("guest image generation admits exactly three concurrent requests and returns 429 for nine", async () => {
+    const counts = new Map<string, number>();
+    const guard = createGenerationAccessGuard({ development: true, subject: async () => "guest:test", consume: async (_subject, bucket, _seconds, limit) => { const count = counts.get(bucket) ?? 0; counts.set(bucket, count + 1); return { allowed: count < limit, retryAfter: 60 }; } });
+    const responses = await Promise.all(Array.from({ length: 12 }, () => guard(new Request("https://scriptcraft.dev/api/sb-image", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), "/api/sb-image")));
+    assert.equal(responses.filter(response => response === null).length, 3);
+    assert.equal(responses.filter(response => response?.status === 429).length, 9);
+    assert.equal(responses.find(response => response?.status === 429)?.headers.get("Retry-After"), "60");
+  });
+  it("fails closed when the shared counter fails", async () => {
+    const guard = createGenerationAccessGuard({ development: true, subject: async () => "guest:test", consume: async () => { throw new Error("offline"); } });
+    assert.equal((await guard(new Request("https://scriptcraft.dev/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), "/api/voice"))?.status, 503);
+  });
 
   it("rejects spoofed x-forwarded-host origin bypass attempts", () => {
     const req = new Request("https://scriptcraft.dev/api/cowriter", {

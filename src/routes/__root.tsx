@@ -3,10 +3,6 @@ import { Outlet, Link, createRootRoute, HeadContent, Scripts, type ErrorComponen
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
-import { AuthProvider } from "@/hooks/useAuth";
-import { hydratePublicSupabaseConfig } from "@/lib/backend-client";
-import { getServerEnv } from "@/lib/server-env";
-import { resolvePublicSupabaseConfig } from "@/lib/supabase-env";
 import { reportServerError } from "@/lib/server-error-diagnostics";
 
 import appCss from "../styles.css?url";
@@ -34,34 +30,6 @@ function NotFoundComponent() {
 }
 
 export const Route = createRootRoute({
-  loader: () => {
-    const isServer = typeof window === "undefined";
-    const resolved = resolvePublicSupabaseConfig({
-      buildUrl: import.meta.env.VITE_SUPABASE_URL as string | undefined,
-      buildProjectId: import.meta.env.VITE_SUPABASE_PROJECT_ID as string | undefined,
-      buildKey:
-        (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
-        (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined),
-      runtimeUrl: isServer ? getServerEnv("SUPABASE_URL") || getServerEnv("VITE_SUPABASE_URL") : undefined,
-      runtimeProjectId: isServer
-        ? getServerEnv("SUPABASE_PROJECT_ID") || getServerEnv("VITE_SUPABASE_PROJECT_ID")
-        : undefined,
-      runtimeKey: isServer
-        ? getServerEnv("SUPABASE_PUBLISHABLE_KEY") ||
-          getServerEnv("SUPABASE_ANON_KEY") ||
-          getServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
-          getServerEnv("VITE_SUPABASE_ANON_KEY")
-        : undefined,
-    });
-    if (!resolved.configured && isServer) {
-      reportServerError(new Error(resolved.issue ?? ""), "root_public_configuration", crypto.randomUUID());
-      throw new Error(resolved.issue ?? "Blocked legacy Supabase project reference.");
-    }
-    if (resolved.url && resolved.key) {
-      hydratePublicSupabaseConfig({ url: resolved.url, key: resolved.key });
-    }
-    return { publicUrl: resolved.url ?? "", publicKey: resolved.key ?? "" };
-  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -100,31 +68,13 @@ function RootErrorComponent({ error, reset }: ErrorComponentProps) {
   return <main className="flex min-h-screen items-center justify-center bg-background px-4"><div className="max-w-md space-y-4 text-center"><h1 className="font-display text-2xl text-foreground">ScriptCraft could not load</h1><p className="text-muted-foreground">Please retry. Your saved work has not been changed.</p><Button onClick={reset}>Try again</Button></div></main>;
 }
 
-function serializePublicConfig(publicUrl?: string, publicKey?: string): string | null {
-  if (!publicUrl || !publicKey) return null;
-  return JSON.stringify({ url: publicUrl, key: publicKey })
-    .replace(/\0/g, "\\u0000")
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026");
-}
-
 function RootShell({ children }: { children: React.ReactNode }) {
-  const data = Route.useLoaderData();
-  const serializedConfig = serializePublicConfig(data?.publicUrl, data?.publicKey);
   return (
     <html lang="en">
       <head>
         <HeadContent />
       </head>
       <body>
-        {serializedConfig ? (
-          <script
-            id="scriptforge-public-config"
-            type="application/json"
-            dangerouslySetInnerHTML={{ __html: serializedConfig }}
-          />
-        ) : null}
         {children}
         <Scripts />
       </body>
@@ -134,16 +84,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const [queryClient] = useState(() => new QueryClient());
-  const data = Route.useLoaderData();
-  if (data?.publicUrl && data?.publicKey) {
-    hydratePublicSupabaseConfig({ url: data.publicUrl, key: data.publicKey });
-  }
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
         <Outlet />
         <Toaster theme="dark" position="top-center" />
-      </AuthProvider>
     </QueryClientProvider>
   );
 }

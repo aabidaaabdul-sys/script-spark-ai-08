@@ -1,12 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-// Keep old bookmarks safe without exposing a password-management flow.
+
 export const Route = createFileRoute("/reset-password")({
-  beforeLoad: () => { throw redirect({ to: "/auth", search: { next: "/projects" }, replace: true }); },
+  beforeLoad: () => { throw redirect({ to: "/", replace: true }); },
   head: () => ({ meta: [
-    { title: "Account Access — ScriptForge" },
-    { name: "description", content: "Access your ScriptForge account with Google." },
-    { property: "og:title", content: "Account Access — ScriptForge" },
-    { property: "og:description", content: "Google sign-in for private projects." },
-    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+    { title: "Workspace Access — ScriptCraft" },
+    { name: "description", content: "Open the ScriptCraft workspace without an account." },
+    { property: "og:title", content: "Workspace Access — ScriptCraft" },
+    { property: "og:description", content: "Create screenplays, voiceovers and storyboards directly in your browser." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
   ] }),
 });
