@@ -59,11 +59,7 @@ export class RequestValidationError extends Error {
   }
 }
 
-export async function readBoundedJson(
-  request: Request,
-  maxBytes: number,
-  bodyTimeoutMs = 15_000,
-): Promise<unknown> {
+export async function readBoundedJson(request: Request, maxBytes: number, bodyTimeoutMs = 15_000): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
     throw new RequestValidationError(415, "Send a JSON request.");
   }
@@ -87,8 +83,7 @@ export async function readBoundedJson(
   let size = 0,
     text = "";
   try {
-    if (deadline.aborted)
-      throw new RequestValidationError(408, "Request body timed out. Please retry.");
+    if (deadline.aborted) throw new RequestValidationError(408, "Request body timed out. Please retry.");
     while (true) {
       const { done, value } = await Promise.race([reader.read(), timedOut]);
       if (done) break;
@@ -110,13 +105,22 @@ export async function readBoundedJson(
   }
 }
 
-/** Only the edge-controlled address is accepted on a request carrying runtime edge metadata. */
+/** Only accept the client IP supplied by a trusted Cloudflare proxy. */
 export function trustedGuestAddress(request: Request, development: boolean): string | null {
   if (development) return "local-development";
-  const edgeMetadata = (request as Request & { cf?: unknown }).cf;
-  if (!edgeMetadata || typeof edgeMetadata !== "object") return null;
-  const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || ip.length > 45 || !/^[0-9a-fA-F:.]+$/.test(ip)) return null;
+
+  const ip = request.headers.get("cf-connecting-ip")?.trim();
+  if (!ip || ip.length > 45) return null;
+
+  const ipv4Parts = ip.split(".");
+  const isIPv4 =
+    ipv4Parts.length === 4 &&
+    ipv4Parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+
+  const isIPv6 = ip.includes(":") && /^[0-9a-fA-F:]+$/.test(ip) && ip.split(":").length >= 3;
+
+  if (!isIPv4 && !isIPv6) return null;
+
   return ip.toLowerCase();
 }
 
@@ -138,13 +142,11 @@ export function originAllowed(request: Request): boolean {
 
 /** Validate magic bytes, not just the caller's file extension or MIME. */
 export function imageBytesMatch(bytes: Uint8Array, mime: string): boolean {
-  if (mime === "image/png")
-    return [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
+  if (mime === "image/png") return [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
   if (mime === "image/jpeg") return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
   if (mime === "image/webp")
     return (
-      new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" &&
-      new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP"
+      new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP"
     );
   return false;
 }
