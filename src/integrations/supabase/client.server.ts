@@ -2,14 +2,18 @@
 // Server-side Supabase client with service role key - bypasses RLS.
 // Use this for admin operations in server functions and server routes only.
 // For user-authenticated queries (with RLS), use the auth middleware instead.
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from './types';
-import { getServerEnv, getValidatedServerSupabaseUrl } from '@/lib/server-env';
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "./types";
+import { getServerEnv, getValidatedServerSupabaseUrl } from "@/lib/server-env";
+
+function getSupabaseAdminKey(): string | undefined {
+  return getServerEnv("SCRIPTCRAFT_SUPABASE_ADMIN_KEY") ?? getServerEnv("SUPABASE_SERVICE_ROLE_KEY");
+}
 
 export function isSupabaseAdminConfigured(): boolean {
   try {
     const url = getValidatedServerSupabaseUrl();
-    const serviceRoleKey = getServerEnv('SUPABASE_SERVICE_ROLE_KEY');
+    const serviceRoleKey = getSupabaseAdminKey();
     return Boolean(url && serviceRoleKey);
   } catch {
     return false;
@@ -18,11 +22,11 @@ export function isSupabaseAdminConfigured(): boolean {
 
 function createSupabaseAdminClient() {
   const SUPABASE_URL = getValidatedServerSupabaseUrl();
-  const SUPABASE_SERVICE_ROLE_KEY = getServerEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const SUPABASE_SERVICE_ROLE_KEY = getSupabaseAdminKey();
 
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error(
-      'Missing Supabase server environment variables. Ensure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set.'
+      "Missing Supabase server environment variables. Ensure SUPABASE_URL and SCRIPTCRAFT_SUPABASE_ADMIN_KEY (or SUPABASE_SERVICE_ROLE_KEY) are set.",
     );
   }
 
@@ -31,7 +35,7 @@ function createSupabaseAdminClient() {
       storage: undefined,
       persistSession: false,
       autoRefreshToken: false,
-    }
+    },
   });
 }
 
