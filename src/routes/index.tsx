@@ -7,8 +7,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       {
-        title:
-          "ScriptForge — Multilingual English Screenplay Studio",
+        title: "ScriptForge — Multilingual English Screenplay Studio",
       },
       {
         name: "description",
