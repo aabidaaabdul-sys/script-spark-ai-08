@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { checkGenerationAccess, createGenerationAccessGuard } from "./api-security.server";
+import { createGenerationAccessGuard } from "./api-security.server";
 import { originAllowed } from "./request-security";
 import {
   getServerEnv,
@@ -15,12 +15,12 @@ describe("guest generation and server env security", () => {
       const subjects: string[] = [];
       const guard = createGenerationAccessGuard({ development: false, subject: async address => `guest:${address}`, consume: async subject => { subjects.push(subject); return { allowed: true, retryAfter: 0 }; } });
       const request = new Request(`https://scriptcraft.dev${path}`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.1", "X-User-Id": "admin", Authorization: "Bearer forged", "X-Forwarded-For": "127.0.0.1" }, body: "{}" });
-      Object.defineProperty(request, "cf", { value: { country: "US" } });
       assert.equal(await guard(request, path), null);
       assert.deepEqual(subjects, ["guest:198.51.100.1", "guest:198.51.100.1"]);
     });
-    it(`${path} fails closed without trusted edge provenance, not with a login prompt`, async () => {
-      const response = await checkGenerationAccess(new Request(`https://scriptcraft.dev${path}`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.1" }, body: "{}" }), path);
+    it(`${path} fails closed without a hosting ingress address, not with a login prompt`, async () => {
+      const guard = createGenerationAccessGuard({ development: false, subject: async () => { throw new Error("must not run"); }, consume: async () => { throw new Error("must not run"); }, report: () => {} });
+      const response = await guard(new Request(`https://scriptcraft.dev${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": "198.51.100.1" }, body: "{}" }), path);
       assert.equal(response?.status, 503);
     });
   }

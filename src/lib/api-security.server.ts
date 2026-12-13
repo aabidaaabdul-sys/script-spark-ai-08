@@ -1,11 +1,12 @@
 import { API_LIMITS, originAllowed, rateLimitResponse, trustedGuestAddress } from "./request-security";
-import { getServerEnv } from "./server-env";
+import { consumeSharedProtection, guestProtectionSubject, ProtectionFailure, type ProtectionDependency } from "./generation-protection.server";
 
 type CounterResult = { allowed: boolean; retryAfter: number };
 type GuardDependencies = {
   development: boolean;
   subject: (address: string) => Promise<string>;
   consume: (subject: string, bucket: string, windowSeconds: number, limit: number) => Promise<CounterResult>;
+  report?: (dependency: ProtectionDependency, path: keyof typeof API_LIMITS) => void;
 };
 
 // Only development may use a process-local counter; published requests fail closed.
@@ -33,11 +34,14 @@ export function createGenerationAccessGuard(deps: GuardDependencies) {
     const length = request.headers.get("content-length");
     if (length && (!/^\d+$/.test(length) || Number(length) > policy.bytes))
       return Response.json({ error: "Request is too large." }, { status: 413 });
+    let dependency: ProtectionDependency = "trusted_client_address";
     try {
       // Authorization, forwarded addresses and client user IDs are irrelevant to guest access.
       const address = trustedGuestAddress(request, deps.development);
-      if (!address) throw new Error("Trusted edge address unavailable");
+      if (!address) throw new ProtectionFailure("trusted_client_address");
+      dependency = "hmac_operation";
       const subject = await deps.subject(address);
+      dependency = "counter_service";
       for (const [seconds, limit, suffix] of [
         [60, policy.guest, "minute"],
         [86400, policy.dailyGuest, "day"],
@@ -46,10 +50,15 @@ export function createGenerationAccessGuard(deps: GuardDependencies) {
         if (!result.allowed) return rateLimitResponse(result.retryAfter);
       }
       return null;
-    } catch {
+    } catch (error) {
+      const failedDependency = error instanceof ProtectionFailure ? error.dependency : dependency;
+      try {
+        if (deps.report) deps.report(failedDependency, path);
+        else console.error(JSON.stringify({ event: "generation_protection_unavailable", dependency: failedDependency, endpoint: path, requestId: crypto.randomUUID() }));
+      } catch { /* Logging must never change fail-closed behavior. */ }
       return Response.json(
         { error: "Request protection is temporarily unavailable. Please retry.", retryable: true },
-        { status: 503, headers: { "Retry-After": "10" } },
+        { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
       );
     }
   };
@@ -59,40 +68,15 @@ export const checkGenerationAccess = createGenerationAccessGuard({
   development: import.meta.env?.DEV === true,
   subject: async (address) => {
     if (import.meta.env?.DEV) return "guest:local-development";
-    // Domain-separated HMAC protects guest addresses; nothing identifying is logged or stored.
-    const secret = getServerEnv("RATE_LIMIT_HMAC_KEY");
-    if (!secret) throw new Error("Guest protection unavailable");
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    const digest = await crypto.subtle.sign(
-      "HMAC",
-      key,
-      new TextEncoder().encode(`scriptcraft:guest-rate-limit:v1:${address}`),
-    );
-    return `guest:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    return guestProtectionSubject(address);
   },
   consume: async (subject, bucket, seconds, limit) => {
-    const { isSupabaseAdminConfigured, supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (!isSupabaseAdminConfigured()) {
-      if (import.meta.env?.DEV) return consumeMemoryRateLimit(subject, bucket, seconds, limit);
-      throw new Error("Shared protection unavailable");
+    try {
+      return await consumeSharedProtection(subject, bucket, seconds, limit);
+    } catch (error) {
+      if (import.meta.env?.DEV && error instanceof ProtectionFailure && error.dependency === "admin_secret")
+        return consumeMemoryRateLimit(subject, bucket, seconds, limit);
+      throw error;
     }
-    // Existing atomic counter only. Never read projects or bypass their RLS for guests.
-    const { data, error } = await supabaseAdmin
-      .rpc("consume_shared_rate_limit", {
-        p_subject: subject,
-        p_bucket: bucket,
-        p_window_seconds: seconds,
-        p_limit: limit,
-      })
-      .abortSignal(AbortSignal.timeout(8000));
-    const row = data?.[0];
-    if (error || !row) throw new Error("Shared protection unavailable");
-    return { allowed: row.allowed, retryAfter: row.retry_after };
   },
 });

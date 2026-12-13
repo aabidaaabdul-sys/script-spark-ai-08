@@ -105,7 +105,10 @@ export async function readBoundedJson(request: Request, maxBytes: number, bodyTi
   }
 }
 
-/** Only accept the client IP supplied by a trusted Cloudflare proxy. */
+/** Lovable's edge adapter forwards cf-connecting-ip, but need not retain Request.cf.
+ * Never fall back to caller-controlled forwarded lists or user identifiers.
+ * This header requires deployment behind the trusted hosting ingress, not direct origin access.
+ */
 export function trustedGuestAddress(request: Request, development: boolean): string | null {
   if (development) return "local-development";
 
@@ -117,11 +120,15 @@ export function trustedGuestAddress(request: Request, development: boolean): str
     ipv4Parts.length === 4 &&
     ipv4Parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
 
-  const isIPv6 = ip.includes(":") && /^[0-9a-fA-F:]+$/.test(ip) && ip.split(":").length >= 3;
-
-  if (!isIPv4 && !isIPv6) return null;
-
-  return ip.toLowerCase();
+  if (isIPv4) return ipv4Parts.map(part => String(Number(part))).join(".");
+  if (!ip.includes(":") || !/^[0-9a-fA-F:.]+$/.test(ip)) return null;
+  try {
+    // The URL parser validates compression, group counts, and embedded IPv4,
+    // and canonicalizes equivalent IPv6 spellings to one rate-limit subject.
+    return new URL(`http://[${ip}]/`).hostname.slice(1, -1).toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 export function originAllowed(request: Request): boolean {

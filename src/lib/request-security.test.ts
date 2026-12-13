@@ -87,11 +87,11 @@ describe("request security and complete-output protection", () => {
     });
     assert.deepEqual(parseGenerationEvent("[DONE]"), { done: true, delta: "" });
   });
-  it("refuses spoofed guest headers without runtime edge provenance", () => {
+  it("accepts the hosting ingress address without Cloudflare-only Request.cf", () => {
     const request = new Request("https://studio.test", {
       headers: { "cf-connecting-ip": "198.51.100.1", "X-Forwarded-For": "198.51.100.2" },
     });
-    assert.equal(trustedGuestAddress(request, false), null);
+    assert.equal(trustedGuestAddress(request, false), "198.51.100.1");
   });
   it("ignores forwarded guest identities even on an edge request", () => {
     const request = new Request("https://studio.test", {
