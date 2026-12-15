@@ -6,7 +6,7 @@
       "name": "tanstack_start_ts",
       "dependencies": {
         "@hookform/resolvers": "^5.2.2",
-        "@lovable.dev/ai-gateway": "^0.1.14",
+        "@lovable.dev/ai-gateway": "0.2.1",
         "@lovable.dev/cloud-auth-js": "^1.3.0",
         "@lovable.dev/mcp-js": "^3.6.0",
         "@radix-ui/react-accordion": "^1.2.12",
@@ -328,7 +328,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.9", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.0.3", "@jridgewell/sourcemap-codec": "^1.4.10" } }, "sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ=="],
 
-    "@lovable.dev/ai-gateway": ["@lovable.dev/ai-gateway@0.1.22", "", { "dependencies": { "commander": "14.0.3", "typescript": "npm:@typescript/typescript6@6.0.2", "ws": "^8.18.3" }, "bin": { "ai-gateway": "./dist/cli/index.js" } }, "sha512-gstZUQE5h2wSb1wOCuUsZCwuqodBLnRckT8rgiFc2xIWKZbimhq68DoqbTpwfgi9Nc7MyDWgl0ksoATe8L8z7A=="],
+    "@lovable.dev/ai-gateway": ["@lovable.dev/ai-gateway@0.2.1", "", { "dependencies": { "commander": "14.0.3", "typescript": "npm:@typescript/typescript6@6.0.2", "ws": "^8.18.3" }, "bin": { "ai-gateway": "./dist/cli/index.js" } }, "sha512-+n/nFoGeK5snlzBtgHS7gKPulxez6oReF3lGMi37Ccym6Piu/ac4HzAIJIODFcZSJzStsdpwjlRutr0xTzqK9w=="],
 
     "@lovable.dev/cloud-auth-js": ["@lovable.dev/cloud-auth-js@1.3.0", "", { "peerDependencies": { "react": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["react"] }, "sha512-YkNl2/5fDFMwOLiFvcWk79Z9W0bv3LqXU2qiIC78+qAqaBSqQOwtDu3lZwjyz2I408EJr1wWLeGYv4BS3VJJCQ=="],
 

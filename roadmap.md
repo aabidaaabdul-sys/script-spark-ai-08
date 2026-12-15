@@ -1,4 +1,13 @@
 # Roadmap
+
+## Current technical audit — December 15, 2026
+- [x] Complete initial source, live endpoint, provider authentication, database-location and security audit; guest desktop/mobile editing and refresh verified; 135 tests pass/1 skipped.
+- [x] Remove credential-like values from the tracked environment example; actual credentials and repository history require separate review, not automatic rotation.
+- [ ] Replacement infrastructure: owner must confirm whether the supplied private counter SQL has been applied; current production logs report counter_missing on all six generation endpoints. Replacement catalog/RLS/migration access is not available through the managed database tools.
+- [ ] Provider recovery: ElevenLabs authentication returns 401; OpenAI authentication passes but paid generation and default image-model access need real verification after protection recovers.
+- [ ] Reconcile private MCP/public utilities and cloud-data strategy while preserving the four projects/twelve script versions confirmed in the managed database; no migration or data transfer without approval.
+- [ ] Resolve audit security findings and lint debt after prerequisite decisions; no findings ignored or marked fixed during this audit.
+
 - [x] Provide the owner-requested narrowly scoped replacement counter SQL and instructions; isolated PGlite checks pass installation, private access, argument validation, 3 admissions/9 denials and repeat-run preservation. Live recovery waits for the owner to apply it.
 - [x] Verify the owner-approved protection publication: December 14 checks confirm deployed diagnostics report `counter_missing` for all six endpoints, which remain HTTP 503.
 - [x] Replace the rejected owner admin credential through the approved secure form: replacement schema access now returns 200; actual counter call confirms `counter_missing`.
