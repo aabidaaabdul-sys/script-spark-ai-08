@@ -1,10 +1,12 @@
 # Roadmap
 
 ## Current technical audit — December 15, 2026
+- [x] Complete owner-requested environment inventory: inspect all source readers, runtime secret names, local generated settings and deployment config; preserve valid OpenAI/admin credentials and dedicated HMAC configuration.
+- [ ] Environment recovery: owner confirms replacement v2 counter SQL is NOT executed; live RPC remains 404/PGRST202. Await execution and six values. ElevenLabs replacement saved securely; voices-list check returns 401/missing_permissions, so enable its voices-read permission before considering another replacement. Text-to-speech remains unverified. Full generation remains blocked.
 - [x] Complete initial source, live endpoint, provider authentication, database-location and security audit; guest desktop/mobile editing and refresh verified; 135 tests pass/1 skipped.
 - [x] Remove credential-like values from the tracked environment example; actual credentials and repository history require separate review, not automatic rotation.
-- [ ] Replacement infrastructure: owner must confirm whether the supplied private counter SQL has been applied; current production logs report counter_missing on all six generation endpoints. Replacement catalog/RLS/migration access is not available through the managed database tools.
-- [ ] Provider recovery: ElevenLabs authentication returns 401; OpenAI authentication passes but paid generation and default image-model access need real verification after protection recovers.
+- [ ] Replacement infrastructure: approved v2 SQL awaits owner execution; production logs report counter_missing on all six generation endpoints. Replacement catalog/RLS/migration access is not available through the managed database tools. Public Data API root returns 401 despite auth-settings access returning 200; diagnose separately without replacing the public key prematurely.
+- [ ] Provider recovery: ElevenLabs voices-read permission is missing; OpenAI authentication and both existing model metadata requests pass, but paid generation remains unverified until protection recovers.
 - [ ] Reconcile private MCP/public utilities and cloud-data strategy while preserving the four projects/twelve script versions confirmed in the managed database; no migration or data transfer without approval.
 - [ ] Resolve audit security findings and lint debt after prerequisite decisions; no findings ignored or marked fixed during this audit.
 
