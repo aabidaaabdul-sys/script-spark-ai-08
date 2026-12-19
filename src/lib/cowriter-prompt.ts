@@ -36,7 +36,6 @@ const MAX_HISTORY_CTX = 40_000;
 
 function buildSystemPrompt(opts: {
   mode: CowriterRequest["mode"];
-  lang: CowriterRequest["lang"];
   brainstorm: boolean;
   hasScript: boolean;
 }): string {
@@ -48,7 +47,7 @@ Villeneuve, Lonergan combined.
 
 CONTEXT
 - Current screenplay style mode: ${opts.mode}
-- Original input language: ${opts.lang}
+- Original input language is supplied as untrusted language metadata in the user message.
 - ${opts.brainstorm ? "BRAINSTORM MODE: prioritise creative ideation — ideas, twists, motives, scene concepts." : "EDIT MODE: prioritise refining the existing script."}
 - ${opts.hasScript ? "A current screenplay is provided inside the user message under <current_screenplay>." : "No screenplay yet — help the user develop one."}
 
@@ -121,12 +120,12 @@ export function buildCowriterMessages(
 ] {
   const system = buildSystemPrompt({
     mode: body.mode,
-    lang: body.lang,
     brainstorm: body.brainstorm,
     hasScript: body.script.trim().length > 0,
   });
 
   const sections: string[] = [];
+  sections.push(`<language_metadata>\n${JSON.stringify({ language: body.lang })}\n</language_metadata>`);
 
   if (body.script.trim()) {
     const scriptCtx =

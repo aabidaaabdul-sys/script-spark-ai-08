@@ -1,5 +1,6 @@
 import { z } from "npm:zod@3";
 import { corsHeaders, EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
+import { legacyConversionMessages } from "../_shared/creative-boundary.ts";
 
 const Body = z.object({
   script: z.string().min(1).max(2_000_000).refine((t) => t.trim().length > 0),
@@ -33,13 +34,7 @@ Deno.serve(async (request: Request) => {
       stream: true,
       response_format: { type: "json_object" },
       max_tokens: 16_000,
-      messages: [
-        {
-          role: "system",
-          content: `Convert rough scripts into a JSON object with keys language, characters, screenplay, meaning, warning for mode=${body.mode}, output=${body.output}, language=${body.inputLanguage}.`,
-        },
-        { role: "user", content: body.script },
-      ],
+      messages: legacyConversionMessages(body),
     }),
   });
 

@@ -1,9 +1,10 @@
 import { z } from "npm:zod@3";
 import { corsHeaders, EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
+import { allowedLegacyNarratorVoice } from "../_shared/creative-boundary.ts";
 
 const Body = z.object({
   script: z.string().min(1).max(60_000),
-  narratorVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/),
+  narratorVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/).refine(allowedLegacyNarratorVoice, "Select an available narrator voice."),
   speed: z.number().min(0.7).max(1.2).default(1.0),
   stability: z.number().min(0).max(1).default(0.45),
   similarity: z.number().min(0).max(1).default(0.8),

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Selected security repairs — December 19, 2026
+- [x] Remove caller language metadata from trusted conversion/Co-Writer prompts and prevent legacy assistant-role spoofing; restrict the legacy narrator endpoint to existing UI presets.
+- [x] Verify selected repairs: 141 regression tests pass, one live-counter test skipped; automatic build OK and independent review found no issues. Six selected findings marked fixed in source; production generation and legacy deployment remain unverified.
+- [ ] Revocable MCP image access: await owner approval to replace bearer image links with a grant-checked image retrieval flow; already downloaded images cannot be recalled.
+- [ ] Deploy repaired legacy function sources only to the intended backend after owner approval; live legacy execution is not verified.
+
 ## Current technical audit — December 15, 2026
 - [x] Complete owner-requested environment inventory: inspect all source readers, runtime secret names, local generated settings and deployment config; preserve valid OpenAI/admin credentials and dedicated HMAC configuration.
 - [ ] Environment recovery: owner confirms replacement v2 counter SQL is NOT executed; live RPC remains 404/PGRST202. Await execution and six values. ElevenLabs replacement saved securely; voices-list check returns 401/missing_permissions, so enable its voices-read permission before considering another replacement. Text-to-speech remains unverified. Full generation remains blocked.

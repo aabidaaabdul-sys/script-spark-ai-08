@@ -1,6 +1,6 @@
 import { parseJSON } from "partial-json";
 import { LanguageSchema, type ScriptLanguage } from "./script-language";
-import { screenplayPrompt, validateScreenplayResult, type ScreenplayResult } from "./multilingual-screenplay";
+import { buildScreenplayMessages, validateScreenplayResult, type ScreenplayResult } from "./multilingual-screenplay";
 import { getOpenAIApiKey, getOpenAIModel, OpenAIServiceError } from "./openai.server";
 
 export type MultilingualProgress = { language?: ScriptLanguage; screenplay?: string; meaning?: string };
@@ -32,18 +32,7 @@ export async function generateScreenplayPart(opts: {
     body: JSON.stringify({
       model,
       stream: true,
-      messages: [
-        { role: "system", content: screenplayPrompt(opts.mode, opts.output, opts.language) },
-        {
-          role: "user",
-          content: JSON.stringify({
-            source: opts.source,
-            continuityContext: opts.context,
-            part: opts.part + 1,
-            totalParts: opts.total,
-          }),
-        },
-      ],
+      messages: buildScreenplayMessages(opts),
       response_format: { type: "json_object" },
       max_tokens: 16_000,
     }),
