@@ -2,6 +2,7 @@ import { readBoundedJson, API_LIMITS, RequestValidationError } from "@/lib/reque
 import { getServerEnv } from "@/lib/server-env";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { ApprovedSpeechVoiceSchema, VoiceSelectionSchema } from "@/lib/voice-selection";
 
 /**
  * AI Voice Studio — server route
@@ -16,17 +17,8 @@ import { z } from "zod";
  */
 
 const SegmentKind = z.enum(["narration", "dialogue", "scene"]);
-const Override = z.object({
-  character: z.string().min(1).max(80),
-  voiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/),
-});
-
-const Body = z.object({
+const Body = VoiceSelectionSchema.extend({
   script: z.string().min(1).max(60_000),
-  narratorVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/),
-  defaultMaleVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/).optional(),
-  defaultFemaleVoiceId: z.string().regex(/^[A-Za-z0-9]{10,64}$/).optional(),
-  overrides: z.array(Override.strict()).max(60).default([]),
   speed: z.number().min(0.7).max(1.2).default(1.0),
   stability: z.number().min(0).max(1).default(0.45),
   similarity: z.number().min(0).max(1).default(0.8),
@@ -253,6 +245,8 @@ async function tts(
   next_text: string | undefined,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
+  // Revalidate final casting results before any paid request, including fallbacks.
+  ApprovedSpeechVoiceSchema.parse(voiceId);
   const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`;
   const r = await fetch(url, {
     method: "POST",

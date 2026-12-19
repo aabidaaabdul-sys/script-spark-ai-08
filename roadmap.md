@@ -1,6 +1,9 @@
 # Roadmap
 
 ## Selected security repairs — December 19, 2026
+- [x] Restrict active Voice Studio narration, character overrides and default voices to existing approved choices; validate final casting before any paid speech request. Guest workflow is unchanged.
+- [x] Verify active voice selection repair: 147 tests passed, one live-counter test skipped; automatic build OK. Voice-resource finding marked fixed in source, with no deployment or production speech claim.
+- [ ] Paid conversion, image generation, Co-Writer and storyboard analysis access: await an explicit owner decision before adding sign-in or removing guest generation; these selected findings remain active.
 - [x] Remove caller language metadata from trusted conversion/Co-Writer prompts and prevent legacy assistant-role spoofing; restrict the legacy narrator endpoint to existing UI presets.
 - [x] Verify selected repairs: 141 regression tests pass, one live-counter test skipped; automatic build OK and independent review found no issues. Six selected findings marked fixed in source; production generation and legacy deployment remain unverified.
 - [ ] Revocable MCP image access: await owner approval to replace bearer image links with a grant-checked image retrieval flow; already downloaded images cannot be recalled.
