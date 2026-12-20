@@ -5,7 +5,7 @@ import { decodeOffsetCursor, enforceRateLimit, requireCaller, requireProjectGran
 export default defineTool({
   name: "list_storyboard_frames",
   title: "List Storyboard Frames",
-  description: "List storyboard frames for an authorized project with short-lived signed URLs for private images (scope: storyboard:read).",
+  description: "List storyboard frames for an authorized project ; fetch each private image with get_storyboard_frame_image, which rechecks access every time (scope: storyboard:read).",
   inputSchema: {
     projectId: z.string().uuid().describe("Project UUID."),
     cursor: z.string().max(16).optional().describe("Pagination offset cursor."),
@@ -42,17 +42,14 @@ export default defineTool({
 
     const slice = (data ?? []).slice(0, pageSize);
     const assetIds = slice.map((f) => f.current_asset_id).filter((id): id is string => Boolean(id));
-    const signedUrls = new Map<string, string>();
+    const readyAssets = new Set<string>();
     if (assetIds.length) {
       const { data: assets } = await supabase
         .from("assets")
-        .select("id, bucket, object_path")
+        .select("id")
         .in("id", assetIds)
         .eq("status", "ready");
-      for (const a of assets ?? []) {
-        const { data: signed } = await supabase.storage.from(a.bucket).createSignedUrl(a.object_path, 300);
-        if (signed?.signedUrl) signedUrls.set(a.id, signed.signedUrl);
-      }
+      for (const a of assets ?? []) readyAssets.add(a.id);
     }
 
     const frames = slice.map((f) => ({
@@ -62,8 +59,8 @@ export default defineTool({
       updatedAt: f.updated_at,
       heading: wrapUntrustedContent("frame_heading", f.heading),
       prompt: wrapUntrustedContent("frame_prompt", (f.edited_prompt ?? f.original_prompt).slice(0, 2000)),
-      imageSignedUrl: f.current_asset_id ? signedUrls.get(f.current_asset_id) ?? null : null,
-      imageUrlExpiresInSeconds: f.current_asset_id && signedUrls.has(f.current_asset_id) ? 300 : null,
+      hasImage: Boolean(f.current_asset_id && readyAssets.has(f.current_asset_id)),
+      imageTool: "get_storyboard_frame_image",
     }));
     const nextCursor = (data?.length ?? 0) > pageSize ? String(offset + pageSize) : null;
     return {
