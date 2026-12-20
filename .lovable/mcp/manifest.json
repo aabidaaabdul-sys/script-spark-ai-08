@@ -311,7 +311,7 @@
       {
         "name": "list_storyboard_frames",
         "title": "List Storyboard Frames",
-        "description": "List storyboard frames for an authorized project with short-lived signed URLs for private images (scope: storyboard:read).",
+        "description": "List storyboard frames for an authorized project ; fetch each private image with get_storyboard_frame_image, which rechecks access every time (scope: storyboard:read).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -339,6 +339,38 @@
           },
           "required": [
             "projectId"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_storyboard_frame_image",
+        "title": "Get Storyboard Frame Image",
+        "description": "Return the current private image of one storyboard frame inline. Access is rechecked on every call; no shareable link is issued (scope: storyboard:read).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Project UUID."
+            },
+            "frameId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Storyboard frame UUID from list_storyboard_frames."
+            }
+          },
+          "required": [
+            "projectId",
+            "frameId"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
