@@ -6,7 +6,7 @@
 - [ ] Paid conversion, image generation, Co-Writer and storyboard analysis access: await an explicit owner decision before adding sign-in or removing guest generation; these selected findings remain active.
 - [x] Remove caller language metadata from trusted conversion/Co-Writer prompts and prevent legacy assistant-role spoofing; restrict the legacy narrator endpoint to existing UI presets.
 - [x] Verify selected repairs: 141 regression tests pass, one live-counter test skipped; automatic build OK and independent review found no issues. Six selected findings marked fixed in source; production generation and legacy deployment remain unverified.
-- [ ] Revocable MCP image access: await owner approval to replace bearer image links with a grant-checked image retrieval flow; already downloaded images cannot be recalled.
+- [x] Revocable MCP image access: list_storyboard_frames no longer returns signed links; get_storyboard_frame_image rechecks the project grant on every call and returns the image inline. Not deployed; live connected-client retrieval unverified.
 - [ ] Deploy repaired legacy function sources only to the intended backend after owner approval; live legacy execution is not verified.
 
 ## Current technical audit — December 15, 2026
