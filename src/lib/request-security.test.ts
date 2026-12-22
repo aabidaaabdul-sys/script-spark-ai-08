@@ -71,8 +71,9 @@ describe("request security and complete-output protection", () => {
       true,
     );
   });
-  it("rejects structured provider errors instead of accepting partial output", () => {
-    assert.throws(() => parseGenerationEvent('{"error":"upstream failed"}'), /interrupted/);
+  it("rejects structured server errors while preserving the safe error message", () => {
+    assert.throws(() => parseGenerationEvent('{"error":"upstream failed"}'), { message: "upstream failed" });
+    assert.throws(() => parseGenerationEvent('{"error":{"code":"failed"}}'), { message: "Generation interrupted" });
   });
   it("rejects token-truncated output", () => {
     assert.throws(

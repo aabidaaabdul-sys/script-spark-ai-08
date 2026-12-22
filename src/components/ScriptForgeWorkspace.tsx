@@ -210,7 +210,8 @@ export function ScriptForgeWorkspace() {
           body: JSON.stringify({ script: englishScript, output: "meaning", inputLanguage: languageLabel(targetLanguage) }),
         });
         if (!res.ok || !res.body) {
-          throw new Error("Translation could not finish");
+          const body = await res.json().catch(() => ({}));
+          throw new Error(typeof body.error === "string" ? body.error : "Translation could not finish.");
         }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -237,8 +238,9 @@ export function ScriptForgeWorkspace() {
         completed = true;
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== "AbortError") {
-          setMeaningError("Meaning could not be regenerated for the edited screenplay. The previous meaning is shown below and may be out of date.");
-          toast.error("Meaning translation could not finish. Your previous version is safe.");
+          const message = err instanceof Error ? err.message : "Meaning translation could not finish.";
+          setMeaningError(`${message} The previous meaning is shown below and may be out of date.`);
+          toast.error(message);
         }
       } finally {
         if (rafId != null) cancelAnimationFrame(rafId);

@@ -5,7 +5,7 @@ import {
   CowriterBodySchema,
   type ServerOwnedMessage,
 } from "@/lib/cowriter-prompt";
-import { getOpenAIApiKey, getOpenAIModel } from "@/lib/openai.server";
+import { classifyOpenAIRejection, getOpenAIApiKey, getOpenAIModel } from "@/lib/openai.server";
 
 async function callOpenAIStream(
   apiKey: string,
@@ -65,14 +65,11 @@ export const Route = createFileRoute("/api/cowriter")({
         }
 
         if (!upstream.ok || !upstream.body) {
-          await upstream.text().catch(() => "");
-          console.warn("[cowriter] upstream rejected", upstream.status);
-          let errMsg = `Co-Writer error (${upstream.status}).`;
-          if (upstream.status === 429) errMsg = "Rate limit reached. Please wait a moment and retry.";
-          else if (upstream.status === 402) errMsg = "OpenAI billing quota exceeded.";
-          else if (upstream.status === 401 || upstream.status === 403) errMsg = "OpenAI API key unauthorized.";
-          return new Response(JSON.stringify({ error: errMsg }), {
-            status: upstream.status === 429 || upstream.status === 402 ? upstream.status : 502,
+          const rejected: unknown = await upstream.json().catch(() => null);
+          const failure = classifyOpenAIRejection(upstream.status, rejected);
+          console.warn("[cowriter] upstream rejected", upstream.status, failure.code);
+          return new Response(JSON.stringify({ error: failure.message, code: failure.code }), {
+            status: failure.status,
             headers: { "Content-Type": "application/json" },
           });
         }

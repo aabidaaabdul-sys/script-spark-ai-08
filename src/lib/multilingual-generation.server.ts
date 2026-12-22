@@ -1,7 +1,7 @@
 import { parseJSON } from "partial-json";
 import { LanguageSchema, type ScriptLanguage } from "./script-language";
 import { buildScreenplayMessages, validateScreenplayResult, type ScreenplayResult } from "./multilingual-screenplay";
-import { getOpenAIApiKey, getOpenAIModel, OpenAIServiceError } from "./openai.server";
+import { classifyOpenAIRejection, getOpenAIApiKey, getOpenAIModel, openAIErrorMessage, OpenAIServiceError } from "./openai.server";
 
 export type MultilingualProgress = { language?: ScriptLanguage; screenplay?: string; meaning?: string };
 
@@ -40,12 +40,9 @@ export async function generateScreenplayPart(opts: {
 
   if (!upstream.ok || !upstream.body) {
     const rejected: unknown = await upstream.json().catch(() => null);
-    let quotaExhausted = false;
-    if (rejected && typeof rejected === "object" && "error" in rejected && rejected.error && typeof rejected.error === "object" && "code" in rejected.error) {
-      quotaExhausted = rejected.error.code === "insufficient_quota";
-    }
-    console.warn("[convert] openai rejected", upstream.status, quotaExhausted ? "billing_quota" : "request_rejected");
-    throw new OpenAIServiceError("Upstream generation rejected.", quotaExhausted ? 402 : upstream.status || 502);
+    const failure = classifyOpenAIRejection(upstream.status, rejected);
+    console.warn("[convert] openai rejected", upstream.status, failure.code);
+    throw new OpenAIServiceError("Upstream generation rejected.", failure.code === "billing_quota" ? 402 : upstream.status || 502);
   }
 
   const reader = upstream.body.getReader();
@@ -113,12 +110,7 @@ export async function generateScreenplayPart(opts: {
 
 export function generationErrorMessage(error: unknown): string {
   if (error instanceof OpenAIServiceError) {
-    if (error.httpStatus === 429) return "Generation rate limit reached. Wait before trying again.";
-    if (error.httpStatus === 402) return "Generation credits are unavailable. Please check API billing.";
-    if (error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 500) {
-      return "The generation service is unavailable for this configuration.";
-    }
-    return "The generation service could not finish. Your previous work is safe. Retry only when ready.";
+    return openAIErrorMessage(error.httpStatus);
   }
   return "Generation or translation could not be validated. Your previous work is safe. Check the input language and retry.";
 }

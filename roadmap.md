@@ -1,5 +1,11 @@
 # Roadmap
 
+## Co-Writer and conversion recovery — December 22, 2026
+- [x] Reproduce both failures in the workspace and production endpoints; direct OpenAI request confirms HTTP 429, insufficient_quota / credit_balance_exhausted. Request protection succeeds.
+- [x] Distinguish exhausted provider credits from temporary throttling in both routes, and preserve safe translation errors instead of generic interruptions.
+- [x] Verify regression tests (158 pass, one live-counter test skipped), automatic build OK and real-provider browser error recovery at desktop/mobile widths. Co-Writer returns billing HTTP 402; conversion emits a billing error without a completion marker. Drafts survive refresh; independent review clean. Credentials, providers/models and visitor limits unchanged.
+- [ ] Successful generation is blocked until the owner restores OpenAI API credits or approves another provider; deployment awaits approval.
+
 ## Selected security repairs — December 19, 2026
 - [x] Restrict active Voice Studio narration, character overrides and default voices to existing approved choices; validate final casting before any paid speech request. Guest workflow is unchanged.
 - [x] Verify active voice selection repair: 147 tests passed, one live-counter test skipped; automatic build OK. Voice-resource finding marked fixed in source, with no deployment or production speech claim.
