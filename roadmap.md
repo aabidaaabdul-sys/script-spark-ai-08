@@ -1,5 +1,13 @@
 # Roadmap
 
+## Gemini migration — December 23, 2026
+- [x] Securely save GEMINI_API_KEY and verify Google model listing (HTTP 200); audit five app generation paths, private MCP inspection, and five legacy functions.
+- [ ] Implement centralized Gemini service, accurate errors, bounded retries/timeouts and complete-stream adapters.
+- [ ] Migrate Co-Writer, screenplay/translation and regeneration, storyboard analysis, inspection, image generation/editing, MCP and legacy sources.
+- [ ] Run regression, live feature and desktop/mobile checks; review security and record exact results.
+- [ ] Remove obsolete provider source/config after source verification; retain old secret until published and legacy deployments no longer depend on it.
+- [ ] Production deployment awaits owner approval; do not publish automatically.
+
 ## Co-Writer and conversion recovery — December 22, 2026
 - [x] Reproduce both failures in the workspace and production endpoints; direct OpenAI request confirms HTTP 429, insufficient_quota / credit_balance_exhausted. Request protection succeeds.
 - [x] Distinguish exhausted provider credits from temporary throttling in both routes, and preserve safe translation errors instead of generic interruptions.

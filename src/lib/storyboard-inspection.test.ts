@@ -75,7 +75,7 @@ describe("validateInspectReport", () => {
       issues: ["Extra person in background"],
       fixType: "edit",
       correction: "Remove the extra person on the right.",
-      model: "openai/gpt-6-astra",
+      model: "gemini-3.5-flash-lite",
       at: 123,
     });
     assert.equal(res.ok, true);

@@ -1,7 +1,7 @@
 import { defineTool, ToolError } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { MAX_INSPECT_IMAGE_CHARS, validateInspectReport } from "@/lib/storyboard-inspection";
-import { getOpenAIApiKey, getOpenAIModel } from "@/lib/openai.server";
+import { generateGeminiText, getGeminiModel, inlineImage, geminiFailure } from "@/lib/gemini.server";
 import { enforceRateLimit, logMcpAudit, requireCaller, requireProjectGrant } from "../guards";
 const CHECKS = [
   "Character count", "Character identity & clothing", "Character positions", "Objects & props",
@@ -102,66 +102,18 @@ export default defineTool({
       throw new ToolError("Encoded frame image exceeds maximum inspection size.");
     }
 
-    const apiKey = getOpenAIApiKey();
-    if (!apiKey) {
-      throw new ToolError("Scene inspection provider is not configured.");
-    }
-    const inspectModel = getOpenAIModel("OPENAI_INSPECT_MODEL", "gpt-4o-mini");
-
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 24_000);
     const onAbort = () => ctrl.abort();
     ctx.signal.addEventListener("abort", onAbort, { once: true });
+    if (ctx.signal.aborted) ctrl.abort(ctx.signal.reason);
 
     try {
-      const upstream = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: inspectModel,
-          store: false,
-          instructions: SYSTEM_PROMPT,
-          text: {
-            format: {
-              type: "json_schema",
-              name: "scene_inspection_report",
-              strict: true,
-              schema: REPORT_SCHEMA,
-            },
-          },
-          input: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "input_text",
-                  text: `Inspect this storyboard frame against UNTRUSTED_SCENE_DATA and return the JSON report.\nHeading: ${frame.heading.slice(0, 200)}\nPrompt: ${(frame.edited_prompt ?? frame.original_prompt).slice(0, 1500)}`,
-                },
-                { type: "input_image", image_url: dataUrl, detail: "auto" },
-              ],
-            },
-          ],
-        }),
-      });
-      if (!upstream.ok) {
-        await upstream.text().catch(() => "");
-        throw new ToolError(`Inspection provider error (${upstream.status}).`);
-      }
-      const response = (await upstream.json()) as {
-        output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-      };
-      let rawContent = "";
-      for (const item of response.output ?? []) {
-        if (item.type === "message") {
-          for (const part of item.content ?? []) {
-            if (part.type === "output_text" && part.text) rawContent += part.text;
-          }
-        }
-      }
+      const inspectModel = getGeminiModel("INSPECT");
+      const rawContent = await generateGeminiText({ task: "INSPECT", system: SYSTEM_PROMPT,
+        contents: [{ role: "user", parts: [
+          { text: `Inspect this storyboard frame against UNTRUSTED_SCENE_DATA and return the JSON report.\n${JSON.stringify({ heading: frame.heading.slice(0, 200), prompt: (frame.edited_prompt ?? frame.original_prompt).slice(0, 1500) })}` }, inlineImage(dataUrl),
+        ] }], signal: ctrl.signal, jsonSchema: REPORT_SCHEMA, maxTokens: 4096 });
       const parsed = JSON.parse(rawContent) as Record<string, unknown>;
       const validated = validateInspectReport({
         status: Array.isArray(parsed["issues"]) && parsed["issues"].length > 0 ? "needs_fix" : "approved",
@@ -201,7 +153,7 @@ export default defineTool({
       };
     } catch (err) {
       if (err instanceof ToolError) throw err;
-      throw new ToolError(err instanceof Error ? `Inspection failed: ${err.message}` : "Inspection failed.");
+      throw new ToolError(geminiFailure(err, ctrl.signal).message);
     } finally {
       clearTimeout(timer);
       ctx.signal.removeEventListener("abort", onAbort);

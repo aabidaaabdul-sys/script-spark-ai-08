@@ -1,3 +1,4 @@
+import { parseGenerationEvent } from "@/lib/generation-event";
 import { generationFetch } from "@/lib/generation-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -191,6 +192,7 @@ export function CoWriterChat({
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let completed = false;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -202,21 +204,14 @@ export function CoWriterChat({
             if (line.endsWith("\r")) line = line.slice(0, -1);
             if (!line.startsWith("data: ")) continue;
             const payload = line.slice(6).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const parsed = JSON.parse(payload);
-              const delta = parsed.choices?.[0]?.delta?.content as
-                | string
-                | undefined;
-              if (delta) schedule(delta);
-            } catch {
-              buffer = line + "\n" + buffer;
-              break;
-            }
+            const event = parseGenerationEvent(payload);
+            if (event.done) completed = true;
+            if (event.delta) schedule(event.delta);
           }
         }
         if (rafId != null) cancelAnimationFrame(rafId);
         apply();
+        if (!completed || ctrl.signal.aborted) throw new Error("Generation interrupted. Your previous work is safe.");
 
         // Finalize: extract any script rewrite & apply to workspace.
         const final = extractRewrite(raw);
@@ -248,17 +243,18 @@ export function CoWriterChat({
             ),
           );
         } else {
-          console.error(err);
-          toast.error("Co-Writer error.");
+          const message = err instanceof Error ? err.message : "Co-Writer could not finish. Your previous work is safe.";
+          toast.error(message);
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
-                ? { ...m, content: "Something went wrong. Please retry.", pending: false }
+                ? { ...m, content: message, pending: false }
                 : m,
             ),
           );
         }
       } finally {
+        if (rafId != null) cancelAnimationFrame(rafId);
         setBusy(false);
         abortRef.current = null;
       }

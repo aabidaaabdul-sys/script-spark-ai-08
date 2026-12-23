@@ -21,3 +21,5 @@
 - **Generation protection credentials and diagnostics:** Bind the owner-specific admin secret only to the replacement backend, consume only its atomic counter, and log fixed dependency categories; managed legacy bindings must never select the counter backend or leak credentials.
 - **Atomic storyboard persistence:** Use save_storyboard_atomic for UI/import and update_agent_storyboard_settings for agents; settings, frames/history and audits must not be partially saved.
 - **Complete stream boundary:** Require explicit completion and reject provider errors/truncation before persisting generated output; interrupted streams preserve the last complete script.
+
+- **Gemini-only creative provider:** Use the official Google Gemini API through server-only helpers, with GEMINI_API_KEY and task-specific server model settings; preserve existing public stream contracts and explicit completion so failed or truncated outputs cannot replace drafts.

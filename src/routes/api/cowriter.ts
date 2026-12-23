@@ -5,41 +5,13 @@ import {
   CowriterBodySchema,
   type ServerOwnedMessage,
 } from "@/lib/cowriter-prompt";
-import { classifyOpenAIRejection, getOpenAIApiKey, getOpenAIModel } from "@/lib/openai.server";
-
-async function callOpenAIStream(
-  apiKey: string,
-  model: string,
-  messages: readonly ServerOwnedMessage[],
-  signal: AbortSignal,
-): Promise<Response> {
-  return fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    signal,
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      messages,
-    }),
-  });
-}
+import { geminiContents, startGeminiTextStream, geminiFailure } from "@/lib/gemini.server";
 
 export const Route = createFileRoute("/api/cowriter")({
   server: {
     handlers: {
       POST: async ({ request }) => {
         const signal = AbortSignal.any([request.signal, AbortSignal.timeout(API_LIMITS["/api/cowriter"].timeout)]);
-        const apiKey = getOpenAIApiKey();
-        if (!apiKey) {
-          return new Response(
-            JSON.stringify({ error: "Co-writer service is not configured." }),
-            { status: 500, headers: { "Content-Type": "application/json" } },
-          );
-        }
         let body;
         try {
           body = CowriterBodySchema.parse(await readBoundedJson(request, API_LIMITS["/api/cowriter"].bytes));
@@ -51,30 +23,32 @@ export const Route = createFileRoute("/api/cowriter")({
           );
         }
 
-        const messages = buildCowriterMessages(body);
-        const model = getOpenAIModel("OPENAI_COWRITER_MODEL", "gpt-4o-mini");
-
-        let upstream: Response;
+        const { system, contents } = geminiContents(buildCowriterMessages(body));
+        let chunks: AsyncGenerator<string>;
         try {
-          upstream = await callOpenAIStream(apiKey, model, messages, signal);
-        } catch {
-          return new Response(JSON.stringify({ error: "Could not reach Co-Writer service." }), {
-            status: 502,
-            headers: { "Content-Type": "application/json" },
-          });
+          chunks = await startGeminiTextStream({ task: "COWRITER", system, contents, signal, maxTokens: 8192 });
+        } catch (error) {
+          const failure = geminiFailure(error, signal);
+          console.warn("[cowriter] gemini rejected", failure.code);
+          return Response.json({ error: failure.message, code: failure.code }, { status: failure.httpStatus });
         }
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const emit = (event: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            try {
+              for await (const delta of chunks) emit({ choices: [{ delta: { content: delta } }] });
+              controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            } catch (error) {
+              const failure = geminiFailure(error, signal);
+              try { emit({ error: failure.message, code: failure.code }); } catch { /* Visitor disconnected. */ }
+              console.warn("[cowriter] gemini incomplete", failure.code);
+            } finally { try { controller.close(); } catch { /* Visitor disconnected. */ } }
+          },
+          cancel() { void chunks.return(undefined); },
+        });
 
-        if (!upstream.ok || !upstream.body) {
-          const rejected: unknown = await upstream.json().catch(() => null);
-          const failure = classifyOpenAIRejection(upstream.status, rejected);
-          console.warn("[cowriter] upstream rejected", upstream.status, failure.code);
-          return new Response(JSON.stringify({ error: failure.message, code: failure.code }), {
-            status: failure.status,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-
-        return new Response(upstream.body, {
+        return new Response(stream, {
           status: 200,
           headers: {
             "Content-Type": "text/event-stream; charset=utf-8",

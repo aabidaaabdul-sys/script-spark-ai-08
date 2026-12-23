@@ -83,8 +83,8 @@ export const Route = createFileRoute("/api/sb-image")({
             },
           });
         } catch (e) {
-          if (signal.aborted) return new Response(null, { status: 499 });
-          if (e instanceof ImageGenError) return json({ error: e.message }, e.status >= 500 ? 502 : e.status);
+          if (e instanceof ImageGenError) return json({ error: e.message }, e.status);
+          if (signal.aborted) return json({ error: signal.reason?.name === "TimeoutError" ? "Gemini did not finish within the request time limit. Your previous work is safe." : "Generation was stopped." }, signal.reason?.name === "TimeoutError" ? 504 : 499);
           console.warn("[sb-image] generation failed");
           return json({ error: "Image generation failed. Please retry." }, 502);
         }
