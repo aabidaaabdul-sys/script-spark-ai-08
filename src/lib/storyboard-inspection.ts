@@ -209,9 +209,9 @@ export function classifyInspectApiError(
   if (status === 402 || payload?.code === "credits_exhausted") {
     return {
       code: "credits_exhausted",
-      title: "Credits exhausted",
-      message: msg || "Your credits are used up, so scene inspection could not run.",
-      recovery: "Add credits to your workspace, then retry inspection.",
+      title: "Provider quota or billing exhausted",
+      message: msg || "Gemini quota or billing allowance is exhausted, so scene inspection could not run.",
+      recovery: "The site owner needs to check Google AI Studio quota and billing, then retry inspection.",
       retryable: false,
       status: 402,
       at,

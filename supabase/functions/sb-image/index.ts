@@ -1,3 +1,4 @@
+import { legacyGeminiGenerate, legacyGeminiModel, geminiFailure } from "../_shared/gemini.ts";
 import { z } from "npm:zod@3";
 import { EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
 
@@ -10,15 +11,9 @@ const Body = z.object({
   meta: z.record(z.unknown()).default({}),
 }).strict();
 
-const QUALITY = { fast: "low", cinematic: "medium", max: "high" } as const;
-const sizeFor = (aspect: string) => (aspect === "9:16" ? "1024x1536" : aspect === "1:1" ? "1024x1024" : "1536x1024");
-
 Deno.serve(async (request: Request) => {
   const rejected = await enforceEdgeAccess(request, "sb-image");
   if (rejected) return rejected;
-
-  const apiKey = Deno.env.get("OPENAI_API_KEY")?.trim();
-  if (!apiKey) return jsonResponse(request, { error: "Image service is not configured." }, 500);
 
   let body: z.infer<typeof Body>;
   try {
@@ -28,13 +23,6 @@ Deno.serve(async (request: Request) => {
     const message = (err as { message?: string })?.message ?? "Invalid image request.";
     return jsonResponse(request, { error: message }, status);
   }
-
-  const rawModel = Deno.env.get("IMAGE_MODEL")?.trim();
-  const model = !rawModel || rawModel.includes("sunburst") || rawModel.startsWith("google/")
-    ? "gpt-image-1"
-    : rawModel.startsWith("openai/")
-      ? rawModel.slice("openai/".length)
-      : rawModel;
 
   const refs: Array<{ mime: string; bytes: Uint8Array }> = [];
   for (const r of body.references) {
@@ -58,44 +46,22 @@ Deno.serve(async (request: Request) => {
   }
 
   const started = Date.now();
-  let upstream: Response;
-  if (refs.length > 0) {
-    const form = new FormData();
-    form.set("model", model);
-    form.set("prompt", prompt);
-    form.set("size", sizeFor(body.aspectRatio));
-    form.set("quality", QUALITY[body.quality]);
-    refs.forEach((ref, i) => form.append("image[]", new Blob([ref.bytes], { type: ref.mime }), `ref-${i}.png`));
-    upstream = await fetch("https://api.openai.com/v1/images/edits", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-      signal: request.signal,
+  try {
+    const model = legacyGeminiModel("IMAGE");
+    const result = await legacyGeminiGenerate({ task: "IMAGE", signal: request.signal, maxTokens: 8192,
+      contents: [{ role: "user", parts: [{ text: prompt }, ...refs.map((ref) => {
+        let binary = "";
+        for (let i = 0; i < ref.bytes.length; i += 0x8000) binary += String.fromCharCode(...ref.bytes.subarray(i, i + 0x8000));
+        return { inlineData: { mimeType: ref.mime, data: btoa(binary) } };
+      })] }],
+      imageConfig: { aspectRatio: body.aspectRatio, imageSize: body.quality === "fast" ? "1K" : body.quality === "cinematic" ? "2K" : "4K" },
     });
-  } else {
-    upstream = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, prompt, size: sizeFor(body.aspectRatio), quality: QUALITY[body.quality] }),
-      signal: request.signal,
-    });
-  }
-
-  if (!upstream.ok) {
-    await upstream.text().catch(() => "");
-    return jsonResponse(request, { error: `Image service error (${upstream.status}).` }, upstream.status >= 500 ? 502 : upstream.status);
-  }
-
-  const data = await upstream.json();
-  const b64 = data?.data?.[0]?.b64_json;
-  if (typeof b64 !== "string" || !b64) {
-    return jsonResponse(request, { error: "The image service returned no image." }, 502);
-  }
-
+    const image = result.candidates?.[0]?.content?.parts?.find((part) => !part.thought && part.inlineData?.mimeType?.startsWith("image/"))?.inlineData;
+    if (!image?.data || !image.mimeType || image.data.length > 32_000_000 || !["image/png", "image/jpeg", "image/webp"].includes(image.mimeType)) return jsonResponse(request, { error: "The image service returned no valid image." }, 502);
   return jsonResponse(request, {
-    image: `data:image/png;base64,${b64}`,
+    image: `data:${image.mimeType};base64,${image.data}`,
     metadata: {
-      provider: "openai",
+      provider: "google",
       model,
       aspectRatio: body.aspectRatio,
       usedReferences: refs.length,
@@ -106,4 +72,8 @@ Deno.serve(async (request: Request) => {
       createdAt: new Date().toISOString(),
     },
   });
+  } catch (error) {
+    const failure = geminiFailure(error, request.signal);
+    return jsonResponse(request, { error: failure.message, code: failure.code }, failure.httpStatus);
+  }
 });

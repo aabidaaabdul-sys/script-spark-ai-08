@@ -108,7 +108,7 @@ export function CoWriterChat({
   const sendMessage = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || busy) return;
+      if (!trimmed || busy || abortRef.current) return;
 
       const userMsg: ChatMsg = { id: uid(), role: "user", content: trimmed };
       const assistantId = uid();

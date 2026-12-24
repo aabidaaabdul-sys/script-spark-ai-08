@@ -1,3 +1,4 @@
+import { legacyGeminiMessages, legacyGeminiStream, geminiFailure } from "../_shared/gemini.ts";
 import { z } from "npm:zod@3";
 import { corsHeaders, EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
 import { legacyConversionMessages } from "../_shared/creative-boundary.ts";
@@ -13,9 +14,6 @@ Deno.serve(async (request: Request) => {
   const rejected = await enforceEdgeAccess(request, "convert");
   if (rejected) return rejected;
 
-  const apiKey = Deno.env.get("OPENAI_API_KEY")?.trim();
-  if (!apiKey) return jsonResponse(request, { error: "Generation service is not configured." }, 500);
-
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await readBoundedJson(request, EDGE_LIMITS.convert.bytes));
@@ -24,26 +22,16 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(request, { error: (err as { message?: string })?.message ?? "Invalid conversion request." }, status);
   }
 
-  const model = Deno.env.get("OPENAI_CONVERT_MODEL")?.trim() || Deno.env.get("OPENAI_MODEL")?.trim() || "gpt-4o-mini";
-  const upstream = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    signal: request.signal,
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      response_format: { type: "json_object" },
-      max_tokens: 16_000,
-      messages: legacyConversionMessages(body),
-    }),
-  });
-
-  if (!upstream.ok || !upstream.body) {
-    await upstream.text().catch(() => "");
-    return jsonResponse(request, { error: `Generation failed (${upstream.status}).` }, 502);
+  let stream: ReadableStream<Uint8Array>;
+  try {
+    const { system, contents } = legacyGeminiMessages(legacyConversionMessages(body));
+    stream = await legacyGeminiStream({ task: "CONVERT", system, contents, signal: request.signal, maxTokens: 16000, json: true });
+  } catch (error) {
+    const failure = geminiFailure(error, request.signal);
+    return jsonResponse(request, { error: failure.message, code: failure.code }, failure.httpStatus);
   }
 
-  return new Response(upstream.body, {
+  return new Response(stream, {
     status: 200,
     headers: {
       ...corsHeaders(request),

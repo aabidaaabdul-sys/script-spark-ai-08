@@ -1,3 +1,4 @@
+import { legacyGeminiMessages, legacyGeminiStream, geminiFailure } from "../_shared/gemini.ts";
 import { z } from "npm:zod@3";
 import { corsHeaders, EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
 import { legacyCowriterMessages } from "../_shared/creative-boundary.ts";
@@ -14,9 +15,6 @@ Deno.serve(async (request: Request) => {
   const rejected = await enforceEdgeAccess(request, "cowriter");
   if (rejected) return rejected;
 
-  const apiKey = Deno.env.get("OPENAI_API_KEY")?.trim();
-  if (!apiKey) return jsonResponse(request, { error: "Co-writer service is not configured." }, 500);
-
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await readBoundedJson(request, EDGE_LIMITS.cowriter.bytes));
@@ -26,24 +24,16 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(request, { error: message }, status);
   }
 
-  const model = Deno.env.get("OPENAI_COWRITER_MODEL")?.trim() || Deno.env.get("OPENAI_MODEL")?.trim() || "gpt-4o-mini";
-  const upstream = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    signal: request.signal,
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      messages: legacyCowriterMessages(body),
-    }),
-  });
-
-  if (!upstream.ok || !upstream.body) {
-    await upstream.text().catch(() => "");
-    return jsonResponse(request, { error: `Co-Writer upstream failed (${upstream.status}).` }, 502);
+  let stream: ReadableStream<Uint8Array>;
+  try {
+    const { system, contents } = legacyGeminiMessages(legacyCowriterMessages(body));
+    stream = await legacyGeminiStream({ task: "COWRITER", system, contents, signal: request.signal, maxTokens: 8192, json: false });
+  } catch (error) {
+    const failure = geminiFailure(error, request.signal);
+    return jsonResponse(request, { error: failure.message, code: failure.code }, failure.httpStatus);
   }
 
-  return new Response(upstream.body, {
+  return new Response(stream, {
     status: 200,
     headers: {
       ...corsHeaders(request),
