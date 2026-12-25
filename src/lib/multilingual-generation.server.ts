@@ -1,6 +1,7 @@
+import { GEMINI_SCREENPLAY_SCHEMA } from "./gemini-screenplay-schema";
 import { parseJSON } from "partial-json";
 import { LanguageSchema, type ScriptLanguage } from "./script-language";
-import { buildScreenplayMessages, validateScreenplayResult, type ScreenplayResult } from "./multilingual-screenplay";
+import { buildScreenplayMessages, validateScreenplayResult, LanguageUncertainError, type ScreenplayResult } from "./multilingual-screenplay";
 import { geminiContents, startGeminiTextStream, GeminiServiceError } from "./gemini.server";
 
 export type MultilingualProgress = { language?: ScriptLanguage; screenplay?: string; meaning?: string };
@@ -17,7 +18,7 @@ export async function generateScreenplayPart(opts: {
   onProgress: (progress: MultilingualProgress) => void;
 }): Promise<ScreenplayResult> {
   const { system, contents } = geminiContents(buildScreenplayMessages(opts));
-  const stream = await startGeminiTextStream({ task: "CONVERT", system, contents, signal: opts.signal, json: true, maxTokens: 16_000 });
+  const stream = await startGeminiTextStream({ task: "CONVERT", system, contents, signal: opts.signal, jsonSchema: GEMINI_SCREENPLAY_SCHEMA, maxTokens: 16_000 });
   let json = "";
   for await (const delta of stream) {
     json += delta;
@@ -35,7 +36,11 @@ export async function generateScreenplayPart(opts: {
     } catch { /* Partial JSON is preview-only; final validation remains mandatory. */ }
   }
   if (opts.signal.aborted) throw new Error("Generation interrupted.");
-  return validateScreenplayResult(JSON.parse(json), opts.source, opts.output, opts.language);
+  try { return validateScreenplayResult(JSON.parse(json), opts.source, opts.output, opts.language); }
+  catch (error) {
+    if (error instanceof LanguageUncertainError) throw error;
+    throw new GeminiServiceError("invalid_response", 502);
+  }
 }
 
 export function generationErrorMessage(error: unknown): string {

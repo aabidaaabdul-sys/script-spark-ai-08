@@ -1,13 +1,13 @@
 /** Legacy deployment adapter using Google's official SDK; no provider fallback. */
 import { GoogleGenAI } from "npm:@google/genai@3.12.0/web";
-import { geminiFailure, GeminiServiceError, requireGeminiCompletion } from "../../../src/lib/gemini-errors.ts";
+import { geminiFailure, GeminiServiceError, requireGeminiCompletion, retryGemini } from "../../../src/lib/gemini-errors.ts";
 export { geminiFailure } from "../../../src/lib/gemini-errors.ts";
 type Task = "CONVERT" | "COWRITER" | "ANALYZE" | "INSPECT" | "IMAGE";
 type Part = { text?: string; inlineData?: { mimeType: string; data: string } };
 type Content = { role: string; parts: Part[] };
-type Input = { task: Task; system?: string; contents: Content[]; signal: AbortSignal; json?: boolean; maxTokens?: number; imageConfig?: { aspectRatio: string; imageSize: string } };
+type Input = { task: Task; system?: string; contents: Content[]; signal: AbortSignal; json?: boolean; jsonSchema?: unknown; maxTokens?: number; imageConfig?: { aspectRatio: string; imageSize: string } };
 export function legacyGeminiModel(task: Task): string {
-  const model = Deno.env.get(`GEMINI_${task}_MODEL`)?.trim() || (task === "IMAGE" ? "" : Deno.env.get("GEMINI_MODEL")?.trim()) || (task === "IMAGE" ? "gemini-3.1-flash-image" : "gemini-3.5-flash-lite");
+  const model = Deno.env.get(`GEMINI_${task}_MODEL`)?.trim() || (task === "IMAGE" ? "" : Deno.env.get("GEMINI_MODEL")?.trim()) || (task === "IMAGE" ? "gemini-3.1-flash-image" : task === "CONVERT" || task === "COWRITER" ? "gemini-3.5-flash" : "gemini-3.5-flash-lite");
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new GeminiServiceError("config_error", 500);
   return model;
 }
@@ -18,7 +18,8 @@ function setup(input: Input) {
   return { client, signal, params: { model: legacyGeminiModel(input.task), contents: input.contents, config: {
     abortSignal: signal, maxOutputTokens: input.maxTokens ?? 4096,
     ...(input.system ? { systemInstruction: input.system } : {}),
-    ...(input.json ? { responseMimeType: "application/json" } : {}),
+    ...(input.json || input.jsonSchema ? { responseMimeType: "application/json" } : {}),
+    ...(input.jsonSchema ? { responseJsonSchema: input.jsonSchema } : {}),
     ...(input.imageConfig ? { responseModalities: ["TEXT", "IMAGE"], imageConfig: input.imageConfig } : {}),
   } } };
 }
@@ -28,7 +29,7 @@ export function legacyGeminiMessages(messages: { role: string; content: string }
 export async function legacyGeminiGenerate(input: Input) {
   const { client, signal, params } = setup(input);
   try {
-    const response = await client.models.generateContent(params);
+    const response = await retryGemini(() => client.models.generateContent(params), signal);
     requireGeminiCompletion(response.candidates?.[0]?.finishReason, Boolean(response.promptFeedback?.blockReason));
     return response;
   } catch (error) { throw geminiFailure(error, signal); }
@@ -42,7 +43,7 @@ export async function legacyGeminiText(input: Input): Promise<string> {
 export async function legacyGeminiStream(input: Input): Promise<ReadableStream<Uint8Array>> {
   const { client, signal, params } = setup(input);
   let source;
-  try { source = await client.models.generateContentStream(params); } catch (error) { throw geminiFailure(error, signal); }
+  try { source = await retryGemini(() => client.models.generateContentStream(params), signal); } catch (error) { throw geminiFailure(error, signal); }
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({ async start(controller) {
     const emit = (event: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));

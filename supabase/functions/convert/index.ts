@@ -1,3 +1,4 @@
+import { GEMINI_SCREENPLAY_SCHEMA } from "../../../src/lib/gemini-screenplay-schema.ts";
 import { legacyGeminiMessages, legacyGeminiStream, geminiFailure } from "../_shared/gemini.ts";
 import { z } from "npm:zod@3";
 import { corsHeaders, EDGE_LIMITS, enforceEdgeAccess, jsonResponse, readBoundedJson } from "../_shared/security.ts";
@@ -25,7 +26,7 @@ Deno.serve(async (request: Request) => {
   let stream: ReadableStream<Uint8Array>;
   try {
     const { system, contents } = legacyGeminiMessages(legacyConversionMessages(body));
-    stream = await legacyGeminiStream({ task: "CONVERT", system, contents, signal: request.signal, maxTokens: 16000, json: true });
+    stream = await legacyGeminiStream({ task: "CONVERT", system, contents, signal: request.signal, maxTokens: 16000, jsonSchema: GEMINI_SCREENPLAY_SCHEMA });
   } catch (error) {
     const failure = geminiFailure(error, request.signal);
     return jsonResponse(request, { error: failure.message, code: failure.code }, failure.httpStatus);

@@ -31,8 +31,8 @@ describe("legacy creative endpoint trust boundaries", () => {
     const convert = readFileSync(new URL("../../supabase/functions/convert/index.ts", import.meta.url), "utf8");
     const cowriter = readFileSync(new URL("../../supabase/functions/cowriter/index.ts", import.meta.url), "utf8");
     const voice = readFileSync(new URL("../../supabase/functions/voice/index.ts", import.meta.url), "utf8");
-    assert.match(convert, /messages: legacyConversionMessages\(body\)/);
-    assert.match(cowriter, /messages: legacyCowriterMessages\(body\)/);
+    assert.match(convert, /legacyGeminiMessages\(legacyConversionMessages\(body\)\)/);
+    assert.match(cowriter, /legacyGeminiMessages\(legacyCowriterMessages\(body\)\)/);
     assert.match(voice, /\.refine\(allowedLegacyNarratorVoice/);
   });
 });

@@ -2,10 +2,10 @@
 
 ## Gemini migration — December 23, 2026
 - [x] Securely save GEMINI_API_KEY and verify Google model listing (HTTP 200); audit five app generation paths, private MCP inspection, and five legacy functions.
-- [ ] Implement centralized Gemini service, accurate errors, bounded retries/timeouts and complete-stream adapters.
-- [ ] Migrate Co-Writer, screenplay/translation and regeneration, storyboard analysis, inspection, image generation/editing, MCP and legacy sources.
+- [x] Implement centralized Gemini service, accurate errors, bounded retries/timeouts and complete-stream adapters; require schema fields for paired output.
+- [x] Migrate Co-Writer, screenplay/translation and regeneration, storyboard analysis, inspection, image generation/editing, MCP and legacy sources.
 - [ ] Run regression, live feature and desktop/mobile checks; review security and record exact results.
-- [ ] Remove obsolete provider source/config after source verification; retain old secret until published and legacy deployments no longer depend on it.
+- [x] Remove unused OpenAI helper/tests and obsolete active model configuration; retain old secret because production and legacy deployments have not been updated.
 - [ ] Production deployment awaits owner approval; do not publish automatically.
 
 ## Co-Writer and conversion recovery — December 22, 2026

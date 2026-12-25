@@ -52,3 +52,20 @@ export function requireGeminiCompletion(reason: string | undefined, blocked = fa
   if (blocked || (reason && ["SAFETY", "RECITATION", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "BLOCKLIST"].includes(reason))) throw new GeminiServiceError("access_denied", 403);
   if (reason !== "STOP") throw new GeminiServiceError("invalid_response", 502);
 }
+
+/** One retry after explicit temporary rejection; never replay an ambiguous network call. */
+export async function retryGemini<T>(call: () => Promise<T>, signal: AbortSignal, delay = 500): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { signal.throwIfAborted(); return await call(); }
+    catch (error) {
+      const failure = geminiFailure(error, signal);
+      if (attempt >= 1 || !failure.retryable || signal.aborted) throw failure;
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => { clearTimeout(timer); reject(geminiFailure(signal.reason, signal)); };
+        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, delay * 2 ** attempt);
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+      });
+    }
+  }
+}

@@ -1,3 +1,5 @@
+> Historical audit: provider details below predate the owner-approved Gemini migration. Current generation reads GEMINI_API_KEY with Gemini task-specific models; consult GEMINI-MIGRATION-REPORT.md for current verification. Production has not yet been updated.
+
 # ScriptCraft production security audit
 
 Updated: December 3, 2026. Status: HARDENING VERIFIED IN PART; RELEASE NOT APPROVED.

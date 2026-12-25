@@ -1,12 +1,12 @@
 /** Google official fetch-based web SDK, imported only by server consumers. */
 import { GoogleGenAI, type Content, type GenerateContentConfig, type GenerateContentResponse, type Part } from "@google/genai/web";
 import { getServerEnv } from "./server-env";
-import { GeminiServiceError, geminiFailure, requireGeminiCompletion } from "./gemini-errors";
-export { GeminiServiceError, geminiFailure } from "./gemini-errors";
+import { GeminiServiceError, geminiFailure, requireGeminiCompletion, retryGemini } from "./gemini-errors";
+export { GeminiServiceError, geminiFailure, retryGemini } from "./gemini-errors";
 export type GeminiTask = "CONVERT" | "COWRITER" | "ANALYZE" | "INSPECT" | "IMAGE";
 export function getGeminiApiKey(): string | undefined { return getServerEnv("GEMINI_API_KEY"); }
 export function getGeminiModel(task: GeminiTask): string {
-  const model = getServerEnv(`GEMINI_${task}_MODEL`) ?? (task === "IMAGE" ? undefined : getServerEnv("GEMINI_MODEL")) ?? (task === "IMAGE" ? "gemini-3.1-flash-image" : "gemini-3.5-flash-lite");
+  const model = getServerEnv(`GEMINI_${task}_MODEL`) ?? (task === "IMAGE" ? undefined : getServerEnv("GEMINI_MODEL")) ?? (task === "IMAGE" ? "gemini-3.1-flash-image" : task === "CONVERT" || task === "COWRITER" ? "gemini-3.5-flash" : "gemini-3.5-flash-lite");
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new GeminiServiceError("config_error", 500);
   return model;
 }
@@ -30,22 +30,6 @@ function requestParams(opts: GeminiRequest) {
     ...(opts.imageConfig ? { responseModalities: ["TEXT", "IMAGE"], imageConfig: opts.imageConfig } : {}),
   };
   return { client, signal, params: { model: getGeminiModel(opts.task), contents: opts.contents, config } };
-}
-/** One bounded retry only for explicit temporary rejection, never network ambiguity or partial streams. */
-export async function retryGemini<T>(call: () => Promise<T>, signal: AbortSignal, delay = 500): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { signal.throwIfAborted(); return await call(); }
-    catch (error) {
-      const failure = geminiFailure(error, signal);
-      if (attempt >= 1 || !failure.retryable || signal.aborted) throw failure;
-      await new Promise<void>((resolve, reject) => {
-        const abort = () => { clearTimeout(timer); reject(geminiFailure(signal.reason, signal)); };
-        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, delay * 2 ** attempt);
-        signal.addEventListener("abort", abort, { once: true });
-        if (signal.aborted) abort();
-      });
-    }
-  }
 }
 function outputText(response: GenerateContentResponse): string {
   return (response.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");

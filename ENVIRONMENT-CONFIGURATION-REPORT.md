@@ -1,3 +1,5 @@
+> Historical audit: provider details below predate the owner-approved Gemini migration. Current generation reads GEMINI_API_KEY with Gemini task-specific models; consult GEMINI-MIGRATION-REPORT.md for current verification. Production has not yet been updated.
+
 # ScriptCraft — environment configuration audit
 
 Date: December 18, 2026. Existing project only. No secrets or secret-derived values are included.
