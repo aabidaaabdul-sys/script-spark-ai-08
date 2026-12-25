@@ -27,14 +27,14 @@ export function getServerEnv(name: string): string | undefined {
   }
   const fromProcess =
     typeof process !== "undefined" ? process.env?.[name]?.trim() : undefined;
-  if (fromProcess) return fromProcess;
+  if (fromProcess && !/^<[^>]+>$/.test(fromProcess)) return fromProcess;
 
   const runtimeEnv = (
     globalThis as { __env__?: Record<string, unknown> }
   ).__env__?.[name];
   if (typeof runtimeEnv === "string") {
     const trimmed = runtimeEnv.trim();
-    if (trimmed) return trimmed;
+    if (trimmed && !/^<[^>]+>$/.test(trimmed)) return trimmed;
   }
 
   return undefined;

@@ -34,7 +34,8 @@ export type ResolvedPublicSupabaseConfig = {
 function clean(value?: string | null): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (!trimmed || /^<[^>]+>$/.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 export function extractSupabaseProjectRef(value?: string): string | undefined {

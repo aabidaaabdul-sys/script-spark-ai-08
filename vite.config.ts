@@ -24,13 +24,37 @@ function managedPreview(): boolean {
     process.env["GITHUB_ACTIONS"] !== "true" && process.env["STRICT_SUPABASE_BUILD_ENV"] !== "1";
 }
 
+function stripPlaceholders(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const cleaned: Record<string, string | undefined> = { ...env };
+  for (const key of backendKeys) {
+    const val = cleaned[key]?.trim();
+    if (!val || /^<[^>]+>$/.test(val)) {
+      delete cleaned[key];
+    }
+  }
+  return cleaned;
+}
+
+function safeIsolateSource(env: Record<string, string | undefined>, sandbox: boolean): { env: Record<string, string | undefined>; sanitized: boolean } {
+  const cleaned = stripPlaceholders(env);
+  try {
+    return { env: isolateBuildBackendEnv(cleaned, sandbox), sanitized: false };
+  } catch (err) {
+    if (process.env["STRICT_SUPABASE_BUILD_ENV"] === "1") throw err;
+    console.warn(`[ScriptCraft] Ignoring invalid Supabase env binding during Vite startup: ${err instanceof Error ? err.message : String(err)}`);
+    const fallback = { ...cleaned };
+    for (const key of backendKeys) delete fallback[key];
+    return { env: fallback, sanitized: true };
+  }
+}
+
 function prepareBackendEnv(mode: string) {
   const sandbox = managedPreview();
   // Validate each source before merging: a managed legacy source cannot overwrite
   // a correctly configured replacement source or lend it the wrong credentials.
-  const disk = isolateBuildBackendEnv(loadEnv(mode, process.cwd(), ""), sandbox);
-  const inherited = isolateBuildBackendEnv(process.env, sandbox);
-  const merged: Record<string, string | undefined> = { ...disk, ...inherited };
+  const disk = safeIsolateSource(loadEnv(mode, process.cwd(), ""), sandbox);
+  const inherited = safeIsolateSource(process.env, sandbox);
+  const merged: Record<string, string | undefined> = { ...disk.env, ...inherited.env };
   merged["VITE_SUPABASE_PROJECT_ID"] ??= publicBackendConfig.projectId;
   merged["VITE_SUPABASE_URL"] ??= publicBackendConfig.url;
   merged["VITE_SUPABASE_PUBLISHABLE_KEY"] ??= publicBackendConfig.publishableKey;
@@ -39,18 +63,18 @@ function prepareBackendEnv(mode: string) {
     if (value) process.env[key] = value;
     else delete process.env[key];
   }
-  return { sandbox, merged };
+  return { sandbox, sanitized: disk.sanitized || inherited.sanitized, merged };
 }
 
 function supabaseEnvGuardPlugin(): Plugin {
   return {
     name: "scriptcraft-supabase-env-guard",
     configResolved(config) {
-      const { sandbox, merged } = prepareBackendEnv(config.mode);
-      if (sandbox) {
-        // Vite must not reload the generated .env and reintroduce the rejected
-        // legacy group after source isolation. Only validated public replacement
-        // settings may be emitted to the browser.
+      const { sandbox, sanitized, merged } = prepareBackendEnv(config.mode);
+      if (sandbox || sanitized) {
+        // Vite must not reload the generated .env or host bindings and reintroduce
+        // rejected/placeholder values. Only validated public replacement settings
+        // may be emitted to the browser.
         for (const key of backendKeys) {
           if (key.startsWith("VITE_")) {
             const value = merged[key] ?? "";
@@ -75,11 +99,7 @@ function supabaseEnvGuardPlugin(): Plugin {
 const baseConfig = defineConfig({
   tanstackStart: { server: { entry: "server" } },
   nitro: {
-    preset: "cloudflare-module",
-    cloudflare: {
-      nodeCompat: true,
-      deployConfig: true,
-    },
+    preset: "node-server",
   },
   vite: {
     optimizeDeps: {
