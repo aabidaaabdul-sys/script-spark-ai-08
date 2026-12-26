@@ -24,6 +24,11 @@ describe("multilingual meaning preservation", () => {
     assert.equal(validateScreenplayResult(french, "Mara a 2 billets.", "paired", "French").meaning, "Mara a 2 billets.");
     assert.throws(() => validateScreenplayResult(result, "Mara hat 2 Tickets.", "paired", "French"));
   });
+  it("keeps meaning regeneration in the selected language instead of redetecting English", () => {
+    const source = "INT. HOME - DAY\nMara has 2 tickets.";
+    assert.equal(validateScreenplayResult({ ...result, screenplay: "" }, source, "meaning", "German").meaning, "Mara hat 2 Tickets.");
+    assert.throws(() => validateScreenplayResult({ ...result, screenplay: "", language: { ...result.language, originalLanguage: "English", primaryLanguage: "English", code: "en" } }, source, "meaning", "German"));
+  });
   it("requires a manual choice for uncertain language detection", () => {
     assert.throws(() => validateScreenplayResult({ ...result, language: { ...result.language, confidence: "uncertain" } }, "Mara hat 2 Tickets.", "paired", "auto"), LanguageUncertainError);
   });
